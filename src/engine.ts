@@ -1,0 +1,866 @@
+export type Avatar = { kind: 'preset'; index: number } | { kind: 'photo'; url: string };
+
+export interface Player {
+  id: string;
+  name: string;
+  avatar: Avatar;
+}
+
+export type Team = [string, string];
+
+export interface Table {
+  id: string;
+  teams: [Team, Team];
+  scores: [number, number] | null;
+}
+
+export interface Round {
+  number: number;
+  tables: Table[];
+  sittingOut: string[];
+}
+
+export interface Tournament {
+  version: 1;
+  name: string;
+  players: Player[];
+  totalRounds: number;
+  rounds: Round[];
+  phase: 'setup' | 'reveal' | 'playing' | 'finale';
+  revealStep: number;
+  finaleStep: number;
+  updatedAt: string;
+}
+
+export interface Standing {
+  player: Player;
+  wins: number;
+  losses: number;
+  points: number;
+  against: number;
+  played: number;
+  closeCalls: number;
+  skunks: number;
+  perfects: number;
+  comebacks: number;
+  byes: number;
+  bestStreak: number;
+  biggestWin: number;
+  rank: number;
+}
+
+export const MAX_PLAYERS = 27;
+export const MAX_TABLES = 6;
+export const MAX_ROUNDS = 30;
+export const PRESET_COUNT = 12;
+
+export function newTournament(): Tournament {
+  return {
+    version: 1,
+    name: 'Friday Night Euchre',
+    players: [],
+    totalRounds: 6,
+    rounds: [],
+    phase: 'setup',
+    revealStep: 0,
+    finaleStep: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function validScores(a: number, b: number): boolean {
+  return Number.isInteger(a) && Number.isInteger(b) &&
+    Math.min(a, b) >= 0 && Math.min(a, b) <= 9 &&
+    Math.max(a, b) >= 10 && Math.max(a, b) <= 13;
+}
+
+export function pairKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+export function relationships(rounds: Round[]): Map<string, number> {
+  const result = new Map<string, number>();
+
+  for (const round of rounds) {
+    for (const table of round.tables) {
+      const ids = table.teams.flat();
+
+      for (let i = 0; i < 4; i++) {
+        for (let j = i + 1; j < 4; j++) {
+          const key = pairKey(ids[i], ids[j]);
+
+          result.set(
+            key,
+            (result.get(key) ?? 0) +
+              (Math.floor(i / 2) === Math.floor(j / 2) ? 2 : 1)
+          );
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
+function shuffle<T>(values: T[], random: () => number): T[] {
+  const copy = [...values];
+
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+
+  return copy;
+}
+
+// Minimize the maximum resulting relationship first, then its squared distribution.
+// Random restarts keep equivalent configurations unpredictable; this is a heuristic,
+// not a claim of a globally optimal solution.
+
+export function tableCount(playerCount: number): number {
+  return Math.min(MAX_TABLES, Math.floor(playerCount / 4));
+}
+
+// Players with the fewest sit-outs so far sit out next; ties broken randomly.
+
+export function chooseSittingOut(
+  players: Player[],
+  rounds: Round[],
+  random = Math.random
+): string[] {
+  const count = players.length - tableCount(players.length) * 4;
+
+  if (count <= 0) return [];
+
+  const byes = new Map(players.map(p => [p.id, 0]));
+
+  for (const round of rounds) {
+    for (const id of round.sittingOut) {
+      byes.set(id, (byes.get(id) ?? 0) + 1);
+    }
+  }
+
+  const lastRound = new Set(rounds.at(-1)?.sittingOut ?? []);
+
+  return shuffle(players, random)
+    .sort(
+      (a, b) =>
+        byes.get(a.id)! - byes.get(b.id)! ||
+        Number(lastRound.has(a.id)) - Number(lastRound.has(b.id))
+    )
+    .slice(0, count)
+    .map(p => p.id);
+}
+
+export function assignTables(
+  players: Player[],
+  rounds: Round[],
+  random = Math.random
+): Table[] {
+  if (
+    players.length < 4 ||
+    players.length > MAX_PLAYERS ||
+    players.length % 4 !== 0 ||
+    players.length / 4 > MAX_TABLES
+  ) {
+    throw new Error('Tables need 4–24 seated players, in groups of four.');
+  }
+
+  const history = relationships(rounds);
+  const n = players.length;
+
+  const matrix = players.map(a =>
+    players.map(b => history.get(pairKey(a.id, b.id)) ?? 0)
+  );
+
+  let baseMax = 0;
+  let baseEnergy = 0;
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      baseMax = Math.max(baseMax, matrix[i][j]);
+      baseEnergy += matrix[i][j] ** 2;
+    }
+  }
+
+  const evaluate = (order: number[]): [number, number] => {
+    let max = baseMax;
+    let energy = baseEnergy;
+
+    for (let t = 0; t < n; t += 4) {
+      for (let i = 0; i < 4; i++) {
+        for (let j = i + 1; j < 4; j++) {
+          const old = matrix[order[t + i]][order[t + j]];
+
+          const increment =
+            Math.floor(i / 2) === Math.floor(j / 2) ? 2 : 1;
+
+          max = Math.max(max, old + increment);
+
+          energy += (old + increment) ** 2 - old ** 2;
+        }
+      }
+    }
+
+    return [max, energy];
+  };
+
+  const better = (a: [number, number], b: [number, number]) =>
+    a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+
+  const indices = players.map((_, i) => i);
+
+  let best = shuffle(indices, random);
+  let bestScore = evaluate(best);
+
+  for (let restart = 0; restart < 36; restart++) {
+    const order = shuffle(indices, random);
+    let score = evaluate(order);
+
+    for (let step = 0; step < 180; step++) {
+      const a = Math.floor(random() * n);
+      const b = Math.floor(random() * n);
+
+      [order[a], order[b]] = [order[b], order[a]];
+
+      const next = evaluate(order);
+
+      if (
+        better(next, score) ||
+        (next[0] === score[0] && next[1] === score[1])
+      ) {
+        score = next;
+      } else {
+        [order[a], order[b]] = [order[b], order[a]];
+      }
+
+      if (better(score, bestScore)) {
+        best = [...order];
+        bestScore = score;
+      }
+    }
+  }
+
+  return Array.from({ length: n / 4 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    teams: [
+      [players[best[i * 4]].id, players[best[i * 4 + 1]].id],
+      [players[best[i * 4 + 2]].id, players[best[i * 4 + 3]].id],
+    ],
+    scores: null,
+  }));
+}
+
+export function standings(state: Tournament): Standing[] {
+  const rows = new Map(
+    state.players.map(player => [
+      player.id,
+      {
+        player,
+        wins: 0,
+        losses: 0,
+        points: 0,
+        against: 0,
+        played: 0,
+        closeCalls: 0,
+        skunks: 0,
+        perfects: 0,
+        comebacks: 0,
+        byes: 0,
+        bestStreak: 0,
+        biggestWin: 0,
+        rank: 0,
+      },
+    ])
+  );
+
+  const streak = new Map<string, number>();
+
+  for (const round of state.rounds) {
+    for (const id of round.sittingOut) {
+      const row = rows.get(id);
+      if (row) row.byes++;
+    }
+
+    for (const table of round.tables) {
+      if (!table.scores) continue;
+
+      const scores = table.scores;
+
+      table.teams.forEach((team, side) => {
+        const points = scores[side];
+        const against = scores[1 - side];
+
+        for (const id of team) {
+          const row = rows.get(id)!;
+
+          row.played++;
+          row.points += points;
+          row.against += against;
+
+          if (points > against) {
+            row.wins++;
+
+            const current = (streak.get(id) ?? 0) + 1;
+
+            streak.set(id, current);
+
+            row.bestStreak = Math.max(row.bestStreak, current);
+            row.biggestWin = Math.max(
+              row.biggestWin,
+              points - against
+            );
+
+            if (against === 0) row.perfects++;
+            if (against === 9) row.comebacks++;
+          } else {
+            row.losses++;
+
+            streak.set(id, 0);
+
+            if (points === 9) row.closeCalls++;
+            if (points === 0) row.skunks++;
+          }
+        }
+      });
+    }
+  }
+
+  const diff = (row: Standing) => row.points - row.against;
+
+  const sorted = [...rows.values()].sort(
+    (a, b) =>
+      b.wins - a.wins ||
+      diff(b) - diff(a) ||
+      b.points - a.points ||
+      a.player.name.localeCompare(b.player.name)
+  );
+
+  sorted.forEach((row, i) => {
+    const prev = sorted[i - 1];
+
+    row.rank =
+      prev &&
+      prev.wins === row.wins &&
+      diff(prev) === diff(row) &&
+      prev.points === row.points
+        ? prev.rank
+        : i + 1;
+  });
+
+  return sorted;
+}
+
+export function startRound(state: Tournament): Tournament {
+  if (state.rounds.length >= state.totalRounds) {
+    throw new Error('All rounds have already been scheduled.');
+  }
+
+  if (
+    state.rounds.some(round =>
+      round.tables.some(table => !table.scores)
+    )
+  ) {
+    throw new Error('Finish scoring this round before starting the next.');
+  }
+
+  if (state.players.length < 4) {
+    throw new Error('Add at least 4 players.');
+  }
+
+  const sittingOut = chooseSittingOut(state.players, state.rounds);
+
+  const seated = state.players.filter(
+    p => !sittingOut.includes(p.id)
+  );
+
+  return {
+    ...state,
+    rounds: [
+      ...state.rounds,
+      {
+        number: state.rounds.length + 1,
+        tables: assignTables(seated, state.rounds),
+        sittingOut,
+      },
+    ],
+    phase: 'reveal',
+    revealStep: 0,
+  };
+}
+
+export function familiarity(
+  state: Tournament,
+  a: string,
+  b: string
+): number {
+  return relationships(state.rounds).get(pairKey(a, b)) ?? 0;
+}
+
+export function roundComplete(round: Round | undefined): boolean {
+  return !!round && round.tables.every(table => table.scores);
+}
+
+export function recordScore(
+  state: Tournament,
+  roundNumber: number,
+  tableId: string,
+  scores: [number, number]
+): Tournament {
+  if (state.phase !== 'playing') {
+    throw new Error('Scores can only be saved while a round is in play.');
+  }
+
+  if (!validScores(...scores)) {
+    throw new Error('Winner: 10–13. Other team: 0–9. Whole numbers only.');
+  }
+
+  const round = state.rounds.find(
+    item => item.number === roundNumber
+  );
+
+  if (!round?.tables.some(table => table.id === tableId)) {
+    throw new Error('This table could not be found.');
+  }
+
+  if (roundNumber !== state.rounds.length) {
+    throw new Error('Only the current round can be edited.');
+  }
+
+  return {
+    ...state,
+    rounds: state.rounds.map(item =>
+      item.number !== roundNumber
+        ? item
+        : {
+            ...item,
+            tables: item.tables.map(table =>
+              table.id !== tableId
+                ? table
+                : { ...table, scores }
+            ),
+          }
+    ),
+  };
+}
+
+export interface Award {
+  title: string;
+  subtitle: string;
+  value: string;
+  players: Player[];
+  icon:
+    | 'trophy'
+    | 'flame'
+    | 'heart'
+    | 'ghost'
+    | 'zap'
+    | 'bomb'
+    | 'gift'
+    | 'gem'
+    | 'users'
+    | 'spoon';
+}
+
+export function awards(state: Tournament): Award[] {
+  const rows = standings(state);
+
+  if (!rows.length) return [];
+
+  const result: Award[] = [];
+
+  // --------------------------------------------------
+  // 1. The Skunk Whisperer
+  // --------------------------------------------------
+
+  const maxSkunks = Math.max(
+    ...rows.map(row => row.skunks)
+  );
+
+  if (maxSkunks > 0) {
+    const winners = rows.filter(
+      row => row.skunks === maxSkunks
+    );
+
+    result.push({
+      title: 'The Skunk Whisperer',
+      subtitle:
+        'Most games lost with a big fat zero. Still the life of the party.',
+      icon: 'ghost',
+      value: `${maxSkunks} skunk${maxSkunks === 1 ? '' : 's'}`,
+      players: winners.map(row => row.player),
+    });
+  }
+
+  // --------------------------------------------------
+  // 2. So Close, So Often
+  // --------------------------------------------------
+
+  const maxCloseCalls = Math.max(
+    ...rows.map(row => row.closeCalls)
+  );
+
+  if (maxCloseCalls > 0) {
+    const winners = rows.filter(
+      row => row.closeCalls === maxCloseCalls
+    );
+
+    result.push({
+      title: 'So Close, So Often',
+      subtitle:
+        'Most games lost sitting on 9. Heartbreak, personified.',
+      icon: 'heart',
+      value: `${maxCloseCalls} close call${maxCloseCalls === 1 ? '' : 's'}`,
+      players: winners.map(row => row.player),
+    });
+  }
+
+  // --------------------------------------------------
+  // 3. Average Joe
+  // --------------------------------------------------
+  // Recognizes the player whose total points scored
+  // are closest to the median across all players.
+  //
+  // For an even number of players, the median is the
+  // average of the two middle point totals.
+  //
+  // Players tied for closest to the median all win.
+
+  const pointTotals = rows
+    .map(row => row.points)
+    .sort((a, b) => a - b);
+
+  const middle = Math.floor(pointTotals.length / 2);
+
+  const median =
+    pointTotals.length % 2 === 0
+      ? (pointTotals[middle - 1] + pointTotals[middle]) / 2
+      : pointTotals[middle];
+
+  const medianDistance = (row: Standing) =>
+    Math.abs(row.points - median);
+
+  const closestDistance = Math.min(
+    ...rows.map(medianDistance)
+  );
+
+  const averageJoeWinners = rows.filter(
+    row => medianDistance(row) === closestDistance
+  );
+
+  result.push({
+    title: 'Average Joe',
+    subtitle:
+      'Right in the middle of the pack. Not too hot, not too cold. Just perfectly average.',
+    icon: 'users',
+    value: `${median} median points`,
+    players: averageJoeWinners.map(row => row.player),
+  });
+
+  // --------------------------------------------------
+  // 4. Flip-Flopper
+  // --------------------------------------------------
+  // Measures the variance of each player's individual
+  // game scores across completed games.
+  //
+  // Higher variance means more inconsistent scoring.
+  //
+  // Population variance is used:
+  // variance = sum((score - mean)^2) / number of games
+  //
+  // Players must have played at least one game.
+  // Players tied for the highest variance all win.
+
+  const playerScores = new Map<string, number[]>();
+
+  for (const player of state.players) {
+    playerScores.set(player.id, []);
+  }
+
+  for (const round of state.rounds) {
+    for (const table of round.tables) {
+      if (!table.scores) continue;
+
+      table.teams.forEach((team, side) => {
+        const points = table.scores![side];
+
+        for (const id of team) {
+          playerScores.get(id)?.push(points);
+        }
+      });
+    }
+  }
+
+  const variances = rows
+    .filter(row => row.played > 0)
+    .map(row => {
+      const scores = playerScores.get(row.player.id) ?? [];
+
+      const mean =
+        scores.reduce((sum, score) => sum + score, 0) /
+        scores.length;
+
+      const variance =
+        scores.reduce(
+          (sum, score) => sum + (score - mean) ** 2,
+          0
+        ) / scores.length;
+
+      return {
+        row,
+        variance,
+      };
+    });
+
+  if (variances.length > 0) {
+    const maxVariance = Math.max(
+      ...variances.map(item => item.variance)
+    );
+
+    const flipFlopperWinners = variances.filter(
+      item => Math.abs(item.variance - maxVariance) < 1e-10
+    );
+
+    result.push({
+      title: 'Flip-Flopper',
+      subtitle:
+        'Wildly unpredictable. One game a superstar, the next a mystery. Nobody knows which version will show up.',
+      icon: 'zap',
+      value: `${maxVariance.toFixed(2)} point variance`,
+      players: flipFlopperWinners.map(
+        item => item.row.player
+      ),
+    });
+  }
+
+  return result;
+}
+
+function isObject(
+  value: unknown
+): value is Record<string, unknown> {
+  return typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value);
+}
+
+export const PHOTO_URL =
+  /^\/api\/photos\/[a-f0-9-]{36}\.(?:jpg|png|webp)$/;
+
+export function isDataImage(url: string): boolean {
+  return (
+    url.length < 1_500_000 &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(url)
+  );
+}
+
+export function cleanName(name: unknown): string {
+  if (typeof name !== 'string') {
+    throw new Error('Enter a name.');
+  }
+
+  const trimmed = name.replace(/\s+/g, ' ').trim();
+
+  if (!trimmed) {
+    throw new Error('Enter a name.');
+  }
+
+  if (trimmed.length > 24) {
+    throw new Error('Names can be up to 24 characters.');
+  }
+
+  return trimmed;
+}
+
+// Backups and persisted data are untrusted: validate all tournament invariants.
+
+export function parseTournament(value: unknown): Tournament {
+  const fail = (): never => {
+    throw new Error(
+      'This is not a valid Shuffle Club backup. Your current tournament has not been changed.'
+    );
+  };
+
+  if (
+    !isObject(value) ||
+    value.version !== 1 ||
+    typeof value.name !== 'string' ||
+    value.name.length > 80 ||
+    !Number.isInteger(value.totalRounds) ||
+    Number(value.totalRounds) < 1 ||
+    Number(value.totalRounds) > MAX_ROUNDS ||
+    !['setup', 'reveal', 'playing', 'finale'].includes(
+      String(value.phase)
+    ) ||
+    !Number.isInteger(value.revealStep) ||
+    Number(value.revealStep) < 0 ||
+    typeof value.updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.updatedAt)) ||
+    !Array.isArray(value.players) ||
+    value.players.length > MAX_PLAYERS ||
+    !Array.isArray(value.rounds)
+  ) {
+    return fail();
+  }
+
+  const ids = new Set<string>();
+
+  for (const player of value.players) {
+    if (
+      !isObject(player) ||
+      typeof player.id !== 'string' ||
+      !/^[a-zA-Z0-9-]{1,80}$/.test(player.id) ||
+      ids.has(player.id) ||
+      typeof player.name !== 'string' ||
+      !player.name.trim() ||
+      player.name.length > 40 ||
+      !isObject(player.avatar)
+    ) {
+      return fail();
+    }
+
+    const avatar = player.avatar;
+
+    if (
+      !(
+        avatar.kind === 'preset' &&
+        Number.isInteger(avatar.index) &&
+        Number(avatar.index) >= 0 &&
+        Number(avatar.index) < PRESET_COUNT
+      ) &&
+      !(
+        avatar.kind === 'photo' &&
+        typeof avatar.url === 'string' &&
+        (PHOTO_URL.test(avatar.url) || isDataImage(avatar.url))
+      )
+    ) {
+      return fail();
+    }
+
+    ids.add(player.id);
+  }
+
+  if (value.phase !== 'setup' && ids.size < 4) {
+    return fail();
+  }
+
+  if (
+    value.rounds.length > Number(value.totalRounds) ||
+    (value.phase === 'setup' && value.rounds.length !== 0) ||
+    (value.phase !== 'setup' && !value.rounds.length)
+  ) {
+    return fail();
+  }
+
+  const tableIds = new Set<string>();
+
+  for (let i = 0; i < value.rounds.length; i++) {
+    const round = value.rounds[i];
+
+    if (
+      !isObject(round) ||
+      round.number !== i + 1 ||
+      !Array.isArray(round.tables) ||
+      round.tables.length !== tableCount(ids.size) ||
+      !Array.isArray(round.sittingOut) ||
+      round.sittingOut.length !==
+        ids.size - tableCount(ids.size) * 4
+    ) {
+      return fail();
+    }
+
+    const seated = new Set<string>();
+
+    for (const id of round.sittingOut) {
+      if (
+        typeof id !== 'string' ||
+        !ids.has(id) ||
+        seated.has(id)
+      ) {
+        return fail();
+      }
+
+      seated.add(id);
+    }
+
+    for (const table of round.tables) {
+      if (
+        !isObject(table) ||
+        typeof table.id !== 'string' ||
+        !/^[a-zA-Z0-9-]{1,80}$/.test(table.id) ||
+        tableIds.has(table.id) ||
+        !Array.isArray(table.teams) ||
+        table.teams.length !== 2
+      ) {
+        return fail();
+      }
+
+      tableIds.add(table.id);
+
+      for (const team of table.teams) {
+        if (!Array.isArray(team) || team.length !== 2) {
+          return fail();
+        }
+
+        for (const id of team) {
+          if (
+            typeof id !== 'string' ||
+            !ids.has(id) ||
+            seated.has(id)
+          ) {
+            return fail();
+          }
+
+          seated.add(id);
+        }
+      }
+
+      if (
+        table.scores !== null &&
+        (
+          !Array.isArray(table.scores) ||
+          table.scores.length !== 2 ||
+          typeof table.scores[0] !== 'number' ||
+          typeof table.scores[1] !== 'number' ||
+          !validScores(table.scores[0], table.scores[1])
+        )
+      ) {
+        return fail();
+      }
+
+      if (
+        (i < value.rounds.length - 1 ||
+          value.phase === 'finale') &&
+        table.scores === null
+      ) {
+        return fail();
+      }
+
+      if (
+        value.phase === 'reveal' &&
+        i === value.rounds.length - 1 &&
+        table.scores !== null
+      ) {
+        return fail();
+      }
+    }
+  }
+
+  if (
+    Number(value.revealStep) > MAX_TABLES + 1 ||
+    (value.phase === 'finale' &&
+      value.rounds.length !== value.totalRounds)
+  ) {
+    return fail();
+  }
+
+  if (
+    !Number.isInteger(value.finaleStep) ||
+    Number(value.finaleStep) < 0 ||
+    Number(value.finaleStep) > 40
+  ) {
+    return fail();
+  }
+
+  return value as unknown as Tournament;
+}
