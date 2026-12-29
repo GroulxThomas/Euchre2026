@@ -14,23 +14,42 @@ export function useServer(): ServerInfo {
   useEffect(() => {
     let latestRev = -1;
     let source: EventSource | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
-    fetch('/api/state').then(r => r.json()).then((data: { state: Tournament; rev: number; isHost: boolean; joinUrls: string[] }) => {
-      if (cancelled) return;
-      latestRev = data.rev;
-      setInfo({ state: data.state, isHost: data.isHost, joinUrls: data.joinUrls, connected: true });
-      source = new EventSource('/api/events');
-      source.onmessage = event => {
-        const message = JSON.parse(event.data) as { state: Tournament; rev: number };
-        // A server restart resets rev to 0, so accept any rev after a reconnect.
-        if (message.rev < latestRev && message.rev !== 0) return;
-        latestRev = message.rev;
-        setInfo(prev => ({ ...prev, state: message.state, connected: true }));
-      };
-      source.onopen = () => setInfo(prev => ({ ...prev, connected: true }));
-      source.onerror = () => { latestRev = -1; setInfo(prev => ({ ...prev, connected: false })); };
-    }).catch(() => setInfo(prev => ({ ...prev, connected: false })));
-    return () => { cancelled = true; source?.close(); };
+
+    const connect = async () => {
+      try {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not load tournament state.');
+        const data = await response.json() as { state: Tournament; rev: number; isHost: boolean; joinUrls: string[] };
+        if (cancelled) return;
+        latestRev = data.rev;
+        setInfo({ state: data.state, isHost: data.isHost, joinUrls: data.joinUrls, connected: true });
+        source = new EventSource('/api/events');
+        source.onmessage = event => {
+          const message = JSON.parse(event.data) as { state: Tournament; rev: number };
+          // A server restart resets rev to 0, so accept any rev after a reconnect.
+          if (message.rev < latestRev && message.rev !== 0) return;
+          latestRev = message.rev;
+          setInfo(prev => ({ ...prev, state: message.state, connected: true }));
+        };
+        source.onopen = () => setInfo(prev => ({ ...prev, connected: true }));
+        source.onerror = () => { latestRev = -1; setInfo(prev => ({ ...prev, connected: false })); };
+      } catch {
+        if (cancelled) return;
+        setInfo(prev => ({ ...prev, connected: false }));
+        // Retry initial loads as well. Previously a phone that opened the QR link
+        // before the host was ready could remain stuck until manually refreshed.
+        retry = setTimeout(connect, 2000);
+      }
+    };
+
+    void connect();
+    return () => {
+      cancelled = true;
+      if (retry !== undefined) clearTimeout(retry);
+      source?.close();
+    };
   }, []);
   return info;
 }
@@ -49,9 +68,18 @@ export async function act(action: Action): Promise<{ playerId?: string }> {
 
 // Phones remember which player they are.
 export function useMe(state: Tournament | null): [string | null, (id: string | null) => void] {
-  const [me, setMeState] = useState<string | null>(() => localStorage.getItem('shuffle-club-me'));
+  const [me, setMeState] = useState<string | null>(() => {
+    const saved = localStorage.getItem('nannieuchre-me');
+    if (saved) return saved;
+    const legacy = localStorage.getItem('shuffle-club-me');
+    if (legacy) {
+      localStorage.setItem('nannieuchre-me', legacy);
+      localStorage.removeItem('shuffle-club-me');
+    }
+    return legacy;
+  });
   const setMe = useCallback((id: string | null) => {
-    if (id) localStorage.setItem('shuffle-club-me', id); else localStorage.removeItem('shuffle-club-me');
+    if (id) localStorage.setItem('nannieuchre-me', id); else localStorage.removeItem('nannieuchre-me');
     setMeState(id);
   }, []);
   const valid = me && state?.players.some(p => p.id === me) ? me : null;
