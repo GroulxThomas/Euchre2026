@@ -188,7 +188,7 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
       <>
         <div className="phone-round">Round {round?.number} of {state.totalRounds}</div>
         {table
-          ? <TableCard table={table} number={tableIndex + 1} byId={byId} canEdit playerId={player.id} me={player.id} notify={notify} big />
+          ? <TableCard table={table} number={tableIndex + 1} name={state.tableNames[tableIndex]} byId={byId} canEdit playerId={player.id} me={player.id} notify={notify} big />
           : <section className="panel center-text"><div className="big-emoji">🍿</div><h2>You're sitting out this round</h2><p className="muted">Grab a snack. You'll be back next round.</p></section>}
         <Scoreboard state={state} me={player.id} compact />
       </>
