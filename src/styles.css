@@ -504,3 +504,32 @@ html:has(.overlay), body:has(.overlay) { overflow: hidden; }
 .seating-preference small { color:var(--muted); line-height:1.4; }
 .seating-warning { color:var(--red); background:rgba(255,77,109,.1); border:1px solid rgba(255,77,109,.25); padding:.8rem; border-radius:12px; }
 .roster-seating { display:block; font-size:.72rem; font-weight:600; color:var(--gold); margin-top:.25rem; }
+
+/* Read-only spectator displays for connected PCs and televisions */
+.app.viewer.with-board { grid-template-columns: minmax(0,1fr) var(--board-w); grid-template-areas: 'top top' 'banner banner' 'main board'; }
+.app.viewer.with-board .topbar { grid-area: top; }
+.app.viewer.with-board .offline { grid-area: banner; }
+.app.viewer.with-board .main { grid-area: main; }
+.app.viewer.with-board .scoreboard { grid-area: board; position: sticky; top: 0; height: 100vh; }
+.viewer-play { display: flex; flex-direction: column; gap: 1.2rem; }
+.viewer-waiting { max-width: 1000px; margin: 2rem auto; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1.4rem; padding: clamp(1.25rem, 5vw, 3rem); }
+.viewer-waiting .phone-title { font-size: clamp(1.5rem, 4vw, 3.2rem); overflow-wrap: anywhere; }
+.viewer-stats { display: flex; gap: clamp(1rem, 4vw, 3.5rem); flex-wrap: wrap; justify-content: center; }
+.viewer-stats > div { display: flex; flex-direction: column; align-items: center; gap: .2rem; }
+.viewer-stats strong { font-family: var(--display); font-size: 2rem; color: var(--gold); }
+.viewer-stats span { font-size: .85rem; color: var(--muted); }
+.viewer-roster { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; }
+.viewer-role, .viewer-host-link { color: var(--gold); display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; font-weight: 700; }
+.viewer-host-link { border: 1px solid rgba(255,213,74,.3); border-radius: 9px; padding: .45rem .7rem; text-decoration: none; }
+.viewer-host-link:hover { background: rgba(255,213,74,.12); }
+.viewer-note { color: var(--muted); font-size: .8rem; }
+@media (max-width: 1100px) {
+  .app.viewer.with-board { grid-template-columns: 1fr; grid-template-areas: 'top' 'banner' 'main' 'board'; }
+  .app.viewer.with-board .scoreboard { position: static; height: auto; border-left: 0; }
+}
+@media (max-width: 600px) {
+  .app.viewer .viewer-role { font-size: .72rem; }
+  .app.viewer .topbar { flex-wrap: wrap; gap: .5rem; }
+  .viewer-host-link { font-size: 0; padding: .45rem; }
+  .viewer-host-link svg { width: 20px; height: 20px; }
+}
