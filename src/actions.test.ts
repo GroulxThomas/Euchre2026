@@ -62,3 +62,25 @@ describe('physical table setup', () => {
     expect(state.players).toHaveLength(4);
   });
 });
+
+describe('upstairs seating registration and editing', () => {
+  it('lets phone players register an upstairs seating requirement', () => {
+    const { state } = applyAction(newTournament(), { type: 'join', name: 'Guest', avatar: preset, upstairsOnly: true }, false);
+    expect(state.players[0].upstairsOnly).toBe(true);
+    expect(() => applyAction(newTournament(), { type: 'join', name: 'Bad', avatar: preset, upstairsOnly: 'true' } as any, false)).toThrow(/seating preference/);
+  });
+  it('allows host editing before the tournament, then locks seating preference', () => {
+    let state = withPlayers(16);
+    const id = state.players[0].id;
+    state = applyAction(state, { type: 'updatePlayer', id, name: 'P0', avatar: preset, upstairsOnly: true }, true).state;
+    expect(state.players[0].upstairsOnly).toBe(true);
+    state = applyAction(state, { type: 'beginTableSetup' }, true).state;
+    expect(() => applyAction(state, { type: 'updatePlayer', id, name: 'P0', avatar: preset, upstairsOnly: false }, true)).toThrow(/before/);
+  });
+  it('refuses a first deal when upstairs seats cannot accommodate restricted guests', () => {
+    let state = withPlayers(16);
+    state = { ...state, players: state.players.map((p, i) => ({ ...p, upstairsOnly: i < 5 })) };
+    state = applyAction(state, { type: 'beginTableSetup' }, true).state;
+    expect(() => applyAction(state, { type: 'configureTables', tableNames: state.tableNames.slice(0, 4) }, true)).toThrow(/upstairs seats/);
+  });
+});
