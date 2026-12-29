@@ -155,3 +155,50 @@ describe('six themed default table names and floor grouping', () => {
     expect(parseTournament(state).tableNames).toEqual(state.tableNames);
   });
 });
+
+describe('upstairs-only accessible seating', () => {
+  const guests = (n: number, restricted: number) =>
+    makePlayers(n).map((p, i) => ({ ...p, upstairsOnly: i < restricted }));
+  it('prevents downstairs seating while preserving round participant counts', () => {
+    for (const [total, restricted] of [[16, 1], [20, 5], [24, 12], [27, 12]]) {
+      let state: Tournament = { ...tournament(total, 5), players: guests(total, restricted) };
+      for (let i = 0; i < 5; i++) {
+        state = playRound(state);
+        state.rounds.at(-1)!.tables.forEach((table, index) => {
+          if (index < 3) expect(table.teams.flat().every(id =>
+            !state.players.find(p => p.id === id)!.upstairsOnly)).toBe(true);
+        });
+        expect(state.rounds.at(-1)!.tables).toHaveLength(tableCount(total));
+      }
+    }
+  });
+  it('uses available sit-outs for restricted players when upstairs is full', async () => {
+    const { seatingConstraintError } = await import('./engine');
+    let state: Tournament = { ...tournament(17, 3), players: guests(17, 5) };
+    expect(seatingConstraintError(state.players)).toBe(null);
+    for (let i = 0; i < 3; i++) {
+      state = playRound(state);
+      const round = state.rounds.at(-1)!;
+      expect(round.sittingOut).toHaveLength(1);
+      expect(state.players.find(p => p.id === round.sittingOut[0])!.upstairsOnly).toBe(true);
+      expect(round.tables.slice(0, 3).every(t => t.teams.flat().every(id =>
+        !state.players.find(p => p.id === id)!.upstairsOnly))).toBe(true);
+    }
+    expect(new Set(state.rounds.flatMap(round => round.sittingOut)).size).toBe(3);
+  });
+  it('explains when upstairs seating cannot work', async () => {
+    const { seatingConstraintError } = await import('./engine');
+    expect(seatingConstraintError(guests(12, 1))).toMatch(/16 registered/);
+    expect(seatingConstraintError(guests(16, 5))).toMatch(/upstairs seats/);
+    expect(seatingConstraintError(guests(17, 6))).toMatch(/upstairs seats/);
+    expect(seatingConstraintError(guests(24, 13))).toMatch(/upstairs seats/);
+    expect(() => startRound({ ...tournament(16), players: guests(16, 5) })).toThrow();
+  });
+  it('preserves new and legacy saved seating preference data', () => {
+    const current = { ...tournament(16), players: guests(16, 2) };
+    expect(parseTournament(JSON.parse(JSON.stringify(current))).players).toEqual(current.players);
+    const legacy = { ...tournament(16) };
+    expect(parseTournament(JSON.parse(JSON.stringify(legacy))).players.every(p => !p.upstairsOnly)).toBe(true);
+    expect(() => parseTournament({ ...current, players: [{ ...current.players[0], upstairsOnly: 'yes' }, ...current.players.slice(1)] })).toThrow();
+  });
+});
