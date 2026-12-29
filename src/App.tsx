@@ -157,9 +157,9 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
       <>
         <section className="panel">
           <h1 className="phone-title">Join <em>{state.name}</em></h1>
-          <PlayerForm submitLabel="I'm in!" onError={m => notify(m, 'error')} onSubmit={async (name, avatar) => {
+          <PlayerForm submitLabel="I'm in!" onError={m => notify(m, 'error')} onSubmit={async (name, avatar, upstairsOnly) => {
             try {
-              const { playerId } = await act({ type: 'join', name, avatar });
+              const { playerId } = await act({ type: 'join', name, avatar, upstairsOnly });
               if (playerId) setMe(playerId);
               sfx.win(); confetti({ y: 0.3, count: 100 });
               return true;
