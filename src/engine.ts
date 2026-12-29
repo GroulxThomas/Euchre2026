@@ -979,7 +979,5 @@ export function parseTournament(value: unknown): Tournament {
   const untouchedLegacy = Array.isArray(value.tableNames) &&
     value.tableNames.every((name, index) => name === legacyNames[index]) &&
     (value.phase === 'setup' || value.phase === 'tableSetup');
-  const players = value.players.map((player: Player) =>
-    ({ ...player, upstairsOnly: player.upstairsOnly ?? false }));
-  return { ...value, players, tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames } as unknown as Tournament;
+  return { ...value, tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames } as unknown as Tournament;
 }
