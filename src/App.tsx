@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Maximize, RotateCcw, Upload, Volume2, VolumeX, WifiOff } from 'lucide-react';
+import { Download, Eye, Maximize, RotateCcw, Upload, Volume2, VolumeX, WifiOff } from 'lucide-react';
 import { act, useMe, useServer } from './api';
 import { tableCount, type Tournament } from './engine';
 import { AvatarView } from './avatars';
@@ -11,6 +11,8 @@ import { Reveal } from './Reveal';
 import { Scoreboard } from './Scoreboard';
 import { Setup } from './Setup';
 import { TableSetup } from './TableSetup';
+import { ViewerApp } from './Viewer';
+import { chooseView } from './viewMode';
 import { isMuted, setMuted, sfx, unlockAudioOnGesture } from './sound';
 
 type Toast = { id: number; message: string; kind: 'error' | 'info' };
@@ -62,12 +64,20 @@ export default function App() {
     );
   }
 
+  const mode = chooseView(
+    server.isHost,
+    location.pathname,
+    location.search,
+    window.innerWidth
+  );
   return (
     <>
       <div className="felt" aria-hidden="true" />
-      {server.isHost && !new URLSearchParams(location.search).has('phone')
+      {mode === 'host'
         ? <HostApp state={server.state} joinUrls={server.joinUrls} notify={notify} connected={server.connected} />
-        : <PhoneApp state={server.state} notify={notify} connected={server.connected} />}
+        : mode === 'viewer'
+          ? <ViewerApp state={server.state} connected={server.connected} />
+          : <PhoneApp state={server.state} notify={notify} connected={server.connected} />}
       <ConfettiCanvas />
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map(t => <div key={t.id} className={`toast ${t.kind}`}>{t.message}</div>)}
@@ -105,6 +115,9 @@ function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; jo
         <div className="topbar-actions">
           <span className={`save-pill ${connected ? '' : 'bad'}`}>{connected ? '● Autosaved' : '● Offline'}</span>
           <SoundToggle />
+          {joinUrls[0] && <a className="viewer-host-link" href={`${joinUrls[0]}/viewer`} target="_blank" rel="noreferrer" title="Open read-only spectator display on another computer">
+            <Eye size={17} /> Viewer link
+          </a>}
           <button className="icon-btn" aria-label="Full screen" title="Full screen" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()}><Maximize /></button>
           <a className="icon-btn" href="/api/backup" download aria-label="Export backup" title="Export backup"><Download /></a>
           <button className="icon-btn" aria-label="Import backup" title="Import backup" onClick={() => fileInput.current?.click()}><Upload /></button>
