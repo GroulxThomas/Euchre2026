@@ -205,7 +205,6 @@ describe('upstairs-only accessible seating', () => {
 
 describe('award accuracy and championship ceremony', () => {
   function scripted(scoresPerRound: [number, number][]): Tournament {
-    const players = makePlayers(4);
     const rounds: Round[] = scoresPerRound.map((scores, index) => ({
       number: index + 1,
       sittingOut: [],
