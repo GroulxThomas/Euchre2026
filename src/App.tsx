@@ -10,6 +10,7 @@ import { PlayerForm } from './PlayerForm';
 import { Reveal } from './Reveal';
 import { Scoreboard } from './Scoreboard';
 import { Setup } from './Setup';
+import { TableSetup } from './TableSetup';
 import { isMuted, setMuted, sfx, unlockAudioOnGesture } from './sound';
 
 type Toast = { id: number; message: string; kind: 'error' | 'info' };
@@ -82,7 +83,7 @@ function ConnectionBanner({ connected }: { connected: boolean }) {
 
 function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; joinUrls: string[]; notify: Notify; connected: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const showBoard = state.phase !== 'setup';
+  const showBoard = state.phase !== 'setup' && state.phase !== 'tableSetup';
 
   const importBackup = async (file: File) => {
     try {
@@ -118,7 +119,8 @@ function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; jo
       <ConnectionBanner connected={connected} />
       <main className="main">
         {state.phase === 'setup' && <Setup state={state} joinUrls={joinUrls} notify={notify} />}
-        {state.phase !== 'setup' && <Play state={state} joinUrls={joinUrls} notify={notify} />}
+        {state.phase === 'tableSetup' && <TableSetup state={state} notify={notify} />}
+        {showBoard && <Play state={state} joinUrls={joinUrls} notify={notify} />}
       </main>
       {showBoard && <Scoreboard state={state} />}
       {state.phase === 'reveal' && <Reveal state={state} controls me={null} />}
@@ -148,7 +150,8 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
   );
 
   let body: React.ReactNode;
-  if (picking) body = who;
+  if (state.phase === 'tableSetup') body = <section className="panel center-text"><h1 className="phone-title">Almost ready!</h1><p className="muted">The host is naming the tournament tables.</p></section>;
+  else if (picking) body = who;
   else if (state.phase === 'setup' && !player) {
     body = (
       <>
@@ -197,7 +200,7 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
       <header className="topbar">
         <Logo />
         <div className="topbar-actions">
-          {player && <button className="me-pill" onClick={() => setPicking(p => !p)} title="Switch player"><AvatarView avatar={player.avatar} size={28} />{player.name}</button>}
+          {player && state.phase !== 'tableSetup' && <button className="me-pill" onClick={() => setPicking(p => !p)} title="Switch player"><AvatarView avatar={player.avatar} size={28} />{player.name}</button>}
           <SoundToggle />
         </div>
       </header>
