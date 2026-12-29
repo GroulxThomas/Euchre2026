@@ -594,7 +594,7 @@ export function awards(state: Tournament): Award[] {
       id: 'skunk',
       title: 'The Skunk Whisperer',
       subtitle:
-        'Lost the most games without scoring a single point. A spectacularly unlucky honour!'
+        'Lost the most games without scoring a single point. A spectacularly unlucky honour!',
       icon: 'ghost',
       value: `${maxSkunks} zero-point loss${maxSkunks === 1 ? '' : 'es'}`,
       players: winners.map(row => row.player),
@@ -618,7 +618,7 @@ export function awards(state: Tournament): Award[] {
       id: 'close',
       title: 'So Close, So Often',
       subtitle:
-        'Lost the most games after reaching 9 points. Just one point from victory!'
+        'Lost the most games after reaching 9 points. Just one point from victory!',
       icon: 'heart',
       value: `${maxCloseCalls} loss${maxCloseCalls === 1 ? '' : 'es'} at 9 points`,
       players: winners.map(row => row.player),
@@ -662,7 +662,7 @@ export function awards(state: Tournament): Award[] {
     id: 'average',
     title: 'Average Joe',
     subtitle:
-      'Scored the total number of points closest to the middle of the group. Right down the middle!'
+      'Scored the total number of points closest to the middle of the group. Right down the middle!',
     icon: 'users',
     value: `Middle score: ${median} points`,
     players: averageJoeWinners.map(row => row.player),
