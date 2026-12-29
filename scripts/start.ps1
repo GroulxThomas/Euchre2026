@@ -1,5 +1,5 @@
-# Shuffle Club launcher: checks prerequisites, installs, builds, opens the firewall, and starts the server.
-# Usually run by double-clicking "Start Shuffle Club.bat" in the project folder.
+# NanniEuchre launcher: checks prerequisites, installs, builds, opens the firewall, and starts the server.
+# Usually run by double-clicking "Start NanniEuchre.bat" in the project folder.
 param(
   [int]$Port = $(if ($env:PORT) { [int]$env:PORT } else { 8080 }),
   [switch]$SkipFirewall
@@ -7,10 +7,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $MinNode = [version]'22.18.0'
-$RuleName = 'Shuffle Club'
+$RuleName = 'NanniEuchre'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
-$Host.UI.RawUI.WindowTitle = 'Shuffle Club server - close this window to stop'
+$Host.UI.RawUI.WindowTitle = 'NanniEuchre server - close this window to stop'
 
 function Say($text, $color = 'Gray') { Write-Host "  $text" -ForegroundColor $color }
 function Fail($text) {
@@ -39,7 +39,7 @@ function Newest-Write($paths) {
 }
 
 Write-Host ''
-Say 'SHUFFLE CLUB - starting up' Yellow
+Say 'NANNIEUCHRE - starting up' Yellow
 Write-Host ''
 
 # 1. Node.js
@@ -115,7 +115,7 @@ try {
   $request.Proxy = $null
   $request.Timeout = 2000
   $request.GetResponse().Close()
-  Say "Shuffle Club is already running on port $Port - opening it." Green
+  Say "NanniEuchre is already running on port $Port - opening it." Green
   Start-Process "http://localhost:$Port"
   Start-Sleep 3
   exit 0
