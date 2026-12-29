@@ -71,8 +71,8 @@ export function Setup({ state, joinUrls, notify }: { state: Tournament; joinUrls
         </div>
         {sitting > 0 && <p className="hint">With {players.length} players, {sitting} will sit out each round. Sit-outs rotate fairly. Add {4 - sitting} more for a full table!</p>}
         <button className="btn primary huge glow" disabled={players.length < 4 || busy}
-          onClick={() => run(async () => { sfx.shuffle(); await act({ type: 'startRound' }); })}>
-          <Play /> {players.length < 4 ? `Need ${4 - players.length} more player${4 - players.length === 1 ? '' : 's'}` : 'Shuffle up & deal'}
+          onClick={() => run(async () => { sfx.shuffle(); await act({ type: 'beginTableSetup' }); })}>
+          <Play /> {players.length < 4 ? `Need ${4 - players.length} more player${4 - players.length === 1 ? '' : 's'}` : 'Continue to tables'}
         </button>
       </section>
 
