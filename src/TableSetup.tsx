@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Check, Club, Shuffle, Users } from 'lucide-react';
 import { act } from './api';
-import { tableCount, type Tournament } from './engine';
+import { MAX_TABLE_NAME_LENGTH, tableCount, tableFloor, type Tournament } from './engine';
 import { sfx } from './sound';
 
 type Notify = (message: string, kind?: 'error' | 'info') => void;
@@ -20,9 +20,9 @@ export function TableSetup({ state, notify }: { state: Tournament; notify: Notif
   };
   const confirm = async () => {
     const clean = names.map(n => n.trim().replace(/\s+/g, ' '));
-    if (clean.some(n => !n || n.length > 24) ||
+    if (clean.some(n => !n || n.length > MAX_TABLE_NAME_LENGTH) ||
       new Set(clean.map(n => n.toLowerCase())).size !== clean.length) {
-      notify('Each table needs a unique name between 1 and 24 characters.', 'error');
+      notify('Each table needs a unique name between 1 and 60 characters.', 'error');
       sfx.error();
       return;
     }
@@ -48,19 +48,28 @@ export function TableSetup({ state, notify }: { state: Tournament; notify: Notif
       </section>
       <section className="panel">
         <h2><Users size={20} /> Your tables</h2>
-        <div className="table-name-grid">
-          {names.map((name, index) => (
-            <div className="table-name-card deal-in" key={index}>
-              <div className="row between"><div className="eyebrow"><Club size={15} /> TABLE {index + 1}</div><span className="table-name-number">0{index + 1}</span></div>
-              <label className="field" htmlFor={`table-name-${index}`}>
-                <span>Table name</span>
-                <input id={`table-name-${index}`} value={name} maxLength={24}
-                  onChange={e => setNames(old => old.map((n, i) => i === index ? e.target.value : n))} />
-              </label>
-            </div>
-          ))}
+        <div className="table-floor-groups">
+          {(['Downstairs', 'Upstairs'] as const).map(floor => {
+            const active = names.map((name, index) => ({ name, index })).filter(({ index }) => tableFloor(index) === floor);
+            if (!active.length) return null;
+            return <div className="table-floor-group" key={floor}>
+              <h3 className="table-floor-heading">{floor}</h3>
+              <div className="table-name-grid">
+                {active.map(({ name, index }) => (
+                  <div className="table-name-card deal-in" key={index}>
+                    <div className="row between"><div className="eyebrow"><Club size={15} /> TABLE {index + 1}</div><span className="table-name-number">0{index + 1}</span></div>
+                    <label className="field" htmlFor={`table-name-${index}`}>
+                      <span>Table name</span>
+                      <input id={`table-name-${index}`} value={name} maxLength={MAX_TABLE_NAME_LENGTH}
+                        onChange={e => setNames(old => old.map((n, i) => i === index ? e.target.value : n))} />
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>;
+          })}
         </div>
-        <p className="muted">Use up to 24 characters per table. Each name must be unique.</p>
+        <p className="muted">Use up to 60 characters per table. Each name must be unique.</p>
       </section>
       <div className="table-setup-actions">
         <button className="btn ghost" disabled={busy} onClick={back}><ArrowLeft size={18} /> Back to players</button>
