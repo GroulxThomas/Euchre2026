@@ -79,7 +79,7 @@ export function Finale({ state, controls, me }: { state: Tournament; controls: b
         </div>
       )}
       {step >= 1 && step <= list.length && (
-        <AwardCard key={step} award={list[step - 1]} champion={step === list.length} />
+        <AwardCard key={step} award={list[step - 1]} champion={list[step - 1].id === 'champion'} />
       )}
       {step === list.length + 1 && (
         <div className="final">
@@ -115,7 +115,7 @@ export function Finale({ state, controls, me }: { state: Tournament; controls: b
           {step > 0 && <button className="btn ghost" disabled={busy} onClick={() => go(step - 1)}><Undo2 size={18} /> Back</button>}
           {step <= list.length && (
             <button className="btn primary huge glow" disabled={busy} onClick={() => go(step + 1)}>
-              {step === 0 ? 'First award' : step === list.length - 1 ? 'And the champion is…' : step === list.length ? 'Final standings' : 'Next award'} <ChevronRight />
+              {step === 0 ? 'First award' : list[step]?.id === 'champion' ? 'And the champion is…' : step === list.length ? 'Final standings' : 'Next award'} <ChevronRight />
             </button>
           )}
           {step === list.length + 1 && <>
