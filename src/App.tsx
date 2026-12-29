@@ -38,7 +38,7 @@ function SoundToggle() {
 }
 
 function Logo() {
-  return <div className="logo"><span className="logo-suits">♠<i>♥</i></span><span>Shuffle<b>Club</b></span></div>;
+  return <div className="logo"><span className="logo-suits">♠<i>♥</i></span><span>Nanni<b>Euchre</b></span></div>;
 }
 
 export default function App() {
@@ -94,7 +94,7 @@ function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; jo
       notify('Backup restored!');
     } catch (e) {
       sfx.error();
-      notify(e instanceof SyntaxError ? 'That file is not a Shuffle Club backup.' : (e as Error).message, 'error');
+      notify(e instanceof SyntaxError ? 'That file is not a valid NanniEuchre backup.' : (e as Error).message, 'error');
     }
   };
 
