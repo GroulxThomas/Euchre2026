@@ -967,5 +967,10 @@ export function parseTournament(value: unknown): Tournament {
   const untouchedLegacy = Array.isArray(value.tableNames) &&
     value.tableNames.every((name, index) => name === legacyNames[index]) &&
     (value.phase === 'setup' || value.phase === 'tableSetup');
-  return { ...value, tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames } as unknown as Tournament;
+  return {
+    ...value,
+    // Update only the old default title. Keep any organizer-customized title.
+    name: value.name === 'Friday Night Euchre' ? 'Annual Nanni Euchre Tournament' : value.name,
+    tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames,
+  } as unknown as Tournament;
 }
