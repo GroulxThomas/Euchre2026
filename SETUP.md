@@ -60,6 +60,17 @@ If Windows shows its own "Allow Node.js to communicate on networks" popup, tick 
 
 **Tip:** to make a desktop shortcut, right-click `Start NanniEuchre.bat`, choose **Send to → Desktop (create shortcut)**.
 
+## Spectator displays (secondary PCs and TVs)
+
+- Connect a second laptop/PC/TV browser to the **same network** as the host computer.
+- Open the same address and port printed by the host server, such as `http://192.168.1.105:8080`. On screens 800px wide and larger this automatically opens the read-only spectator view.
+- For a direct link that works on **any** screen (including tablets and phones), append **`/viewer`**, e.g. `http://192.168.1.105:8080/viewer`. The host top bar also includes a **Viewer link** shortcut.
+- Viewer screens show the tournament's player list while waiting, then live tables, scores, standings, table reveals, and the finale. They have **no score-entry or host administration controls**. The host remains in charge of all round and ceremony transitions.
+- Players continue to use the usual QR code on their phones. If a PC is being used by a player rather than a spectator, append `?phone=1` to open the player signup and score entry interface.
+- Press the fullscreen button on the spectator display for a TV-friendly view.
+
+**Security note:** Viewer mode is read-only in the interface, not a separate account-based permission system. Host controls are still protected by the server's local-computer check; public player registration and score submission remain available on the LAN. Keep the tournament Wi-Fi trusted.
+
 ## 3. Running a tournament
 
 - **Main stage (the PC):** has full control. Add players (webcam photo or preset avatar), set the rounds, deal, reveal tables, enter scores, and declare victory.
