@@ -42,25 +42,31 @@ export function AvatarPicker({ value, onChange, onError }: { value: Avatar; onCh
 
 export function PlayerForm({ submitLabel, initial, onSubmit, onError, busy }: {
   submitLabel: string;
-  initial?: { name: string; avatar: Avatar };
-  onSubmit: (name: string, avatar: Avatar) => Promise<boolean>;
+  initial?: { name: string; avatar: Avatar; upstairsOnly?: boolean };
+  onSubmit: (name: string, avatar: Avatar, upstairsOnly: boolean) => Promise<boolean>;
   onError: (m: string) => void;
   busy?: boolean;
 }) {
   const [name, setName] = useState(initial?.name ?? '');
+  const [upstairsOnly, setUpstairsOnly] = useState(initial?.upstairsOnly ?? false);
   const [avatar, setAvatar] = useState<Avatar>(initial?.avatar ?? { kind: 'preset', index: Math.floor(Math.random() * PRESETS.length) });
   return (
     <form className="player-form" onSubmit={async e => {
       e.preventDefault();
       if (!name.trim()) { sfx.error(); onError('Enter a name first.'); return; }
-      if (await onSubmit(name, avatar) && !initial) {
+      if (await onSubmit(name, avatar, upstairsOnly) && !initial) {
         setName('');
+        setUpstairsOnly(false);
         setAvatar({ kind: 'preset', index: Math.floor(Math.random() * PRESETS.length) });
       }
     }}>
       <label className="field">
         <span>Name</span>
         <input value={name} onChange={e => setName(e.target.value)} maxLength={24} placeholder="e.g. Belinda" autoComplete="off" enterKeyHint="done" />
+      </label>
+      <label className="seating-preference">
+        <input type="checkbox" checked={upstairsOnly} onChange={e => setUpstairsOnly(e.target.checked)} />
+        <span><strong>Upstairs tables only</strong><small>I'll only be assigned to tables 4–6 upstairs.</small></span>
       </label>
       <AvatarPicker value={avatar} onChange={setAvatar} onError={onError} />
       <button className="btn primary big wide" disabled={busy}>{submitLabel}</button>
