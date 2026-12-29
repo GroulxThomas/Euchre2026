@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Crown, Minus, Pencil, Plus, Shuffle, Trophy } from 'lucide-react';
-import { roundComplete, validScores, MAX_ROUNDS, type Player, type Table, type Tournament } from './engine';
+import { roundComplete, validScores, MAX_ROUNDS, tableFloor, type Player, type Table, type Tournament } from './engine';
 import { AvatarView } from './avatars';
 import { act } from './api';
 import { sfx } from './sound';
@@ -102,7 +102,7 @@ export function TableCard({ table, number, name, byId, canEdit, playerId, me, no
   return (
     <div ref={card} className={`table-card ${table.scores && !editing ? 'scored' : ''} ${big ? 'big' : ''}`}>
       <div className="table-card-head">
-        <span className="table-num">{name ?? `Table ${number}`}</span>
+        <span className="table-num"><span className="table-location">{tableFloor(number - 1)} · Table {number}</span><span className="table-name-text">{name ?? `Table ${number}`}</span></span>
         {tag && <span className="result-tag pop-in">{tag}</span>}
         {table.scores && !editing && canEdit && (
           <button className="icon-btn" aria-label={`Edit table ${number} score`} onClick={() => { sfx.click(); setEditing(true); }}><Pencil size={16} /></button>
