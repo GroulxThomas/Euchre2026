@@ -202,3 +202,64 @@ describe('upstairs-only accessible seating', () => {
     expect(() => parseTournament({ ...current, players: [{ ...current.players[0], upstairsOnly: 'yes' }, ...current.players.slice(1)] })).toThrow();
   });
 });
+
+describe('award accuracy and championship ceremony', () => {
+  function scripted(scoresPerRound: [number, number][]): Tournament {
+    const players = makePlayers(4);
+    const rounds: Round[] = scoresPerRound.map((scores, index) => ({
+      number: index + 1,
+      sittingOut: [],
+      tables: [{
+        id: `round-${index + 1}`,
+        teams: [['p0', 'p1'], ['p2', 'p3']],
+        scores,
+      }],
+    }));
+    return { ...tournament(4, scoresPerRound.length), phase: 'finale', rounds };
+  }
+
+  it('always crowns the true first-place player or players last', () => {
+    const state = scripted([[10, 5], [10, 8], [7, 10], [11, 4]]);
+    const list = awards(state);
+    const champion = list.at(-1)!;
+    expect(champion.id).toBe('champion');
+    expect(champion.title).toBe('Tournament Champions');
+    expect(champion.players.map(p => p.id)).toEqual(['p0', 'p1']);
+    expect(champion.value).toContain('3 wins');
+    expect(standings(state).filter(row => row.rank === 1).map(r => r.player.id))
+      .toEqual(champion.players.map(p => p.id));
+  });
+
+  it('uses point difference to break ties on wins', () => {
+    const state = scripted([[10, 2], [10, 3], [9, 10], [2, 10]]);
+    // Both teams have two wins; team 0 has a greater cumulative point difference.
+    const champion = awards(state).at(-1)!;
+    expect(champion.id).toBe('champion');
+    expect(champion.players.map(p => p.id)).toEqual(['p0', 'p1']);
+  });
+
+  it('counts genuine switches between wins and losses, not score variance', () => {
+    const state = scripted([[10, 5], [5, 10], [11, 8], [7, 10]]);
+    const flip = awards(state).find(a => a.id === 'flipFlopper')!;
+    expect(flip.players.map(p => p.id)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(flip.value).toBe('3 win/loss switches');
+  });
+
+  it('omits Flip-Flopper when there are fewer than three games or no switches', () => {
+    expect(awards(scripted([[10, 5], [5, 10]])).some(a => a.id === 'flipFlopper')).toBe(false);
+    expect(awards(scripted([[10, 5], [11, 9], [13, 0]])).some(a => a.id === 'flipFlopper')).toBe(false);
+  });
+
+  it('keeps Average Joe based on median TOTAL points scored', () => {
+    const state = scripted([[10, 9], [10, 9], [10, 9]]);
+    const average = awards(state).find(a => a.id === 'average')!;
+    expect(average.value).toBe('Middle score: 28.5 points');
+    expect(average.players.map(p => p.id)).toEqual(['p0', 'p1', 'p2', 'p3']);
+  });
+
+  it('skips skunk and close-call awards when nobody meets their criteria', () => {
+    const list = awards(scripted([[10, 5], [10, 5], [10, 5]]));
+    expect(list.some(a => a.id === 'skunk' || a.id === 'close')).toBe(false);
+    expect(list.at(-1)?.id).toBe('champion');
+  });
+});
