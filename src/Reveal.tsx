@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Play, Shuffle } from 'lucide-react';
-import { pairKey, relationships, type Player, type Table, type Tournament } from './engine';
+import { pairKey, relationships, tableFloor, type Player, type Table, type Tournament } from './engine';
 import { AvatarView } from './avatars';
 import { act } from './api';
 import { sfx } from './sound';
@@ -58,7 +58,7 @@ function TableReveal({ table, number, name, byId, prior, me }: {
   };
   return (
     <div className="table-reveal">
-      <div className={`table-title ${stage >= 0 ? 'slam' : ''}`}><span>Table {number}</span><b className="named-table-title">{name}</b></div>
+      <div className={`table-title ${stage >= 0 ? 'slam' : ''}`}><span>{tableFloor(number - 1)} · Table {number}</span><b className="named-table-title">{name}</b></div>
       <div className="arena">
         <div className="team team-a">
           {a.map((id, i) => <Fighter key={id} player={byId.get(id)!} side="left" show={stage >= i + 1} isMe={id === me} />)}
@@ -123,11 +123,11 @@ export function Reveal({ state, controls, me }: { state: Tournament; controls: b
       {step === total + 1 && (
         <div className="reveal-summary">
           <h1 className="mega small">Take your seats!</h1>
-          {myTable >= 0 && <div className="my-table-callout">You're at <b>{state.tableNames[myTable]}</b></div>}
+          {myTable >= 0 && <div className="my-table-callout">You're at <b>{state.tableNames[myTable]}</b> <span className="muted">({tableFloor(myTable)})</span></div>}
           <div className="summary-grid">
             {round.tables.map((t, i) => (
               <div key={t.id} className={`summary-table deal-in ${i === myTable ? 'mine' : ''}`} style={{ animationDelay: `${i * 80}ms` }}>
-                <div className="summary-num">{state.tableNames[i]}</div>
+                <div className="summary-num"><span className="table-location">{tableFloor(i)} · Table {i + 1}</span>{state.tableNames[i]}</div>
                 <div className="summary-teams">
                   <div>{t.teams[0].map(id => <span key={id} className="chip"><AvatarView avatar={byId.get(id)!.avatar} size={28} />{byId.get(id)!.name}</span>)}</div>
                   <em>vs</em>
