@@ -262,3 +262,15 @@ describe('award accuracy and championship ceremony', () => {
     expect(list.at(-1)?.id).toBe('champion');
   });
 });
+
+describe('NanniEuchre event branding', () => {
+  it('uses the annual event title for a new tournament', () => {
+    expect(newTournament().name).toBe('Annual Nanni Euchre Tournament');
+  });
+  it('upgrades only the old default title in existing saves', () => {
+    const old = { ...tournament(8), name: 'Friday Night Euchre' };
+    expect(parseTournament(old).name).toBe('Annual Nanni Euchre Tournament');
+    const custom = { ...tournament(8), name: 'Family Euchre Cup' };
+    expect(parseTournament(custom).name).toBe('Family Euchre Cup');
+  });
+});
