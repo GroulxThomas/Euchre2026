@@ -87,7 +87,7 @@ export function seatingConstraintError(players: Player[]): string | null {
 export function newTournament(): Tournament {
   return {
     version: 1,
-    name: 'Friday Night Euchre',
+    name: 'Annual Nanni Euchre Tournament',
     players: [],
     totalRounds: 6,
     rounds: [],
@@ -772,7 +772,7 @@ export function cleanName(name: unknown): string {
 export function parseTournament(value: unknown): Tournament {
   const fail = (): never => {
     throw new Error(
-      'This is not a valid Shuffle Club backup. Your current tournament has not been changed.'
+      'This is not a valid NanniEuchre backup. Your current tournament has not been changed.'
     );
   };
 
