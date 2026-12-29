@@ -87,7 +87,7 @@ describe('standings and awards', () => {
     const titles = awards({ ...state, phase: 'finale' }).map(a => a.title);
     expect(titles).toContain('So Close, So Often');
     expect(titles).toContain('The Skunk Whisperer');
-    expect(titles.at(-1)).toMatch(/Champion/);
+    expect(titles).toContain('Average Joe');
   });
 
   it('rejects scoring a non-current round', () => {
