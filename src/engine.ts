@@ -4,6 +4,7 @@ export interface Player {
   id: string;
   name: string;
   avatar: Avatar;
+  upstairsOnly?: boolean;
 }
 
 export type Team = [string, string];
@@ -64,6 +65,24 @@ export const defaultTableNames = (): string[] => [
   "Little stockings, big dreams"
 ];
 export const tableFloor = (index: number): 'Downstairs' | 'Upstairs' => index < 3 ? 'Downstairs' : 'Upstairs';
+
+export function upstairsCapacity(playerCount: number): number {
+  return Math.max(0, tableCount(playerCount) - 3) * 4;
+}
+
+// A preferred seat must exist for each upstairs-only guest in each round,
+// allowing for the normal number of scheduled sit-outs.
+export function seatingConstraintError(players: Player[]): string | null {
+  const restricted = players.filter(p => p.upstairsOnly).length;
+  if (!restricted) return null;
+  const capacity = upstairsCapacity(players.length);
+  if (!capacity) return 'Upstairs-only players need at least 16 registered players (4 tables) before anyone can be seated upstairs.';
+  const byes = players.length - tableCount(players.length) * 4;
+  if (restricted > capacity + byes) {
+    return `${restricted} players need upstairs seating, but only ${capacity} upstairs seats and ${byes} sit-out spots are available per round. Add players to open another upstairs table or adjust preferences.`;
+  }
+  return null;
+}
 
 export function newTournament(): Tournament {
   return {
@@ -154,20 +173,27 @@ export function chooseSittingOut(
 
   const lastRound = new Set(rounds.at(-1)?.sittingOut ?? []);
 
-  return shuffle(players, random)
-    .sort(
-      (a, b) =>
-        byes.get(a.id)! - byes.get(b.id)! ||
-        Number(lastRound.has(a.id)) - Number(lastRound.has(b.id))
-    )
-    .slice(0, count)
-    .map(p => p.id);
+  // First reserve any necessary sit-outs for restricted players, preserving
+  // fairness within that group. Remaining sit-outs follow the normal order.
+  const ordered = shuffle(players, random).sort(
+    (a, b) => byes.get(a.id)! - byes.get(b.id)! ||
+      Number(lastRound.has(a.id)) - Number(lastRound.has(b.id))
+  );
+  const excess = Math.max(0, players.filter(p => p.upstairsOnly).length - upstairsCapacity(players.length));
+  const mandatory = ordered.filter(p => p.upstairsOnly).slice(0, excess);
+  const chosen = [...mandatory];
+  for (const player of ordered) {
+    if (chosen.length >= count) break;
+    if (!chosen.includes(player)) chosen.push(player);
+  }
+  return chosen.map(p => p.id);
 }
 
 export function assignTables(
   players: Player[],
   rounds: Round[],
-  random = Math.random
+  random = Math.random,
+  upstairsOnly = new Set<string>()
 ): Table[] {
   if (
     players.length < 4 ||
@@ -221,12 +247,29 @@ export function assignTables(
     a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 
   const indices = players.map((_, i) => i);
+  const downstairsSeats = Math.min(3, n / 4) * 4;
+  const restricted = indices.filter(i => upstairsOnly.has(players[i].id));
+  const flexible = indices.filter(i => !upstairsOnly.has(players[i].id));
+  if (restricted.length > n - downstairsSeats) {
+    throw new Error('Too many upstairs-only players are seated for the upstairs tables.');
+  }
+  // Start every optimization attempt from a valid physical-table arrangement.
+  // The optimizer may swap flexible players across floors, but never force a
+  // restricted player into a downstairs seat.
+  const validOrder = () => {
+    const flexibleOrder = shuffle(flexible, random);
+    const downstairs = flexibleOrder.slice(0, downstairsSeats);
+    const upstairs = shuffle([...flexibleOrder.slice(downstairsSeats), ...restricted], random);
+    return [...downstairs, ...upstairs];
+  };
+  const valid = (order: number[]) =>
+    order.slice(0, downstairsSeats).every(index => !upstairsOnly.has(players[index].id));
 
-  let best = shuffle(indices, random);
+  let best = validOrder();
   let bestScore = evaluate(best);
 
   for (let restart = 0; restart < 36; restart++) {
-    const order = shuffle(indices, random);
+    const order = validOrder();
     let score = evaluate(order);
 
     for (let step = 0; step < 180; step++) {
@@ -234,6 +277,10 @@ export function assignTables(
       const b = Math.floor(random() * n);
 
       [order[a], order[b]] = [order[b], order[a]];
+      if (!valid(order)) {
+        [order[a], order[b]] = [order[b], order[a]];
+        continue;
+      }
 
       const next = evaluate(order);
 
@@ -264,7 +311,7 @@ export function assignTables(
 }
 
 // Assign optimized groups to physical table locations with the fewest past visits.
-export function rotatePhysicalTables(tables: Table[], rounds: Round[], random = Math.random): Table[] {
+export function rotatePhysicalTables(tables: Table[], rounds: Round[], random = Math.random, upstairsRestrictions = new Set<string>()): Table[] {
   if (tables.length < 2 || rounds.length === 0) return tables;
   const visits = new Map<string, number[]>();
   const last = new Map<string, number>();
@@ -279,6 +326,9 @@ export function rotatePhysicalTables(tables: Table[], rounds: Round[], random = 
   let best = [...tables];
   let bestScore = Infinity;
   const occupied = new Set<number>();
+  const restrictedGroups = tables.map(t => t.teams.flat().some(id =>
+    upstairsRestrictions.has(id)
+  ));
   function search(order: Table[], score: number) {
     if (order.length === tables.length) {
       if (score < bestScore || (score === bestScore && random() < 0.5)) {
@@ -289,7 +339,7 @@ export function rotatePhysicalTables(tables: Table[], rounds: Round[], random = 
     }
     const slot = order.length;
     for (let i = 0; i < tables.length; i++) {
-      if (occupied.has(i)) continue;
+      if (occupied.has(i) || (slot < 3 && restrictedGroups[i])) continue;
       const penalty = tables[i].teams.flat().reduce((sum, id) => {
         const count = visits.get(id)?.[slot] ?? 0;
         return sum + (count ? 100 + 10 * count * count : 0) + (last.get(id) === slot ? 20 : 0);
@@ -421,11 +471,15 @@ export function startRound(state: Tournament): Tournament {
     throw new Error('Add at least 4 players.');
   }
 
+  const restrictionError = seatingConstraintError(state.players);
+  if (restrictionError) throw new Error(restrictionError);
   const sittingOut = chooseSittingOut(state.players, state.rounds);
 
   const seated = state.players.filter(
     p => !sittingOut.includes(p.id)
   );
+
+  const restricted = new Set(seated.filter(p => p.upstairsOnly).map(p => p.id));
 
   return {
     ...state,
@@ -433,7 +487,7 @@ export function startRound(state: Tournament): Tournament {
       ...state.rounds,
       {
         number: state.rounds.length + 1,
-        tables: rotatePhysicalTables(assignTables(seated, state.rounds), state.rounds),
+        tables: rotatePhysicalTables(assignTables(seated, state.rounds, Math.random, restricted), state.rounds, Math.random, restricted),
         sittingOut,
       },
     ],
@@ -767,7 +821,8 @@ export function parseTournament(value: unknown): Tournament {
       typeof player.name !== 'string' ||
       !player.name.trim() ||
       player.name.length > 40 ||
-      !isObject(player.avatar)
+      !isObject(player.avatar) ||
+      (player.upstairsOnly !== undefined && typeof player.upstairsOnly !== 'boolean')
     ) {
       return fail();
     }
@@ -924,5 +979,7 @@ export function parseTournament(value: unknown): Tournament {
   const untouchedLegacy = Array.isArray(value.tableNames) &&
     value.tableNames.every((name, index) => name === legacyNames[index]) &&
     (value.phase === 'setup' || value.phase === 'tableSetup');
-  return { ...value, tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames } as unknown as Tournament;
+  const players = value.players.map((player: Player) =>
+    ({ ...player, upstairsOnly: player.upstairsOnly ?? false }));
+  return { ...value, players, tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames } as unknown as Tournament;
 }
