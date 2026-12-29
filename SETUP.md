@@ -1,4 +1,4 @@
-# Shuffle Club — Setup Instructions
+# NanniEuchre — Setup Instructions
 
 How to get the euchre tournament app running on a **new Windows PC** (e.g. the PC at the venue).
 The PC acts as the "main stage" (plug it into a TV or projector); players join from their phones over the venue Wi-Fi.
@@ -14,7 +14,7 @@ No internet domain or account is needed. Internet is only needed the **first tim
    (or download it from <https://nodejs.org>). The launcher can also do this for you.
 2. Copy this project folder onto the PC (see [Getting the code](#1-getting-the-code-onto-the-pc)).
 3. Connect the PC to the **same Wi-Fi** the players will use.
-4. Double-click **`Start Shuffle Club.bat`**. Answer **Y** to the prompts and click **Yes** on the admin popup.
+4. Double-click **`Start NanniEuchre.bat`**. Answer **Y** to the prompts and click **Yes** on the admin popup.
 5. The app opens in the browser. Players scan the QR code on the setup screen (or type the address shown).
 
 Keep the black launcher window open during the tournament. Closing it stops the app, but progress is saved automatically.
@@ -41,24 +41,24 @@ Pick one:
 - **Zip/USB:** copy the project folder. You can skip the `node_modules`, `dist` and `data` folders; they are rebuilt automatically.
   If you want to carry over an in-progress or past tournament, copy the `data` folder too.
 
-Put it somewhere simple, for example `C:\ShuffleClub`. Avoid OneDrive-synced folders because syncing can lock files mid-save.
+Put it somewhere simple, for example `C:\NanniEuchre`. Avoid OneDrive-synced folders because syncing can lock files mid-save.
 
 ## 2. First run
 
-Double-click **`Start Shuffle Club.bat`**. The launcher (`scripts\start.ps1`) will:
+Double-click **`Start NanniEuchre.bat`**. The launcher (`scripts\start.ps1`) will:
 
 1. **Check Node.js.** If it is missing or too old, it offers to install it with `winget`.
 2. **Install packages** (`npm ci`). This takes about a minute the first time and only re-runs when `package-lock.json` changes.
 3. **Build the app** into `dist\`. This only re-runs when the source changes.
 4. **Check the network:**
    - If the Wi-Fi is marked **Public**, it offers to switch it to **Private**. Windows blocks incoming connections on Public networks.
-   - It offers to add a Windows Firewall rule named **"Shuffle Club"** allowing TCP port 8080 on Private and Domain networks.
+   - It offers to add a Windows Firewall rule named **"NanniEuchre"** allowing TCP port 8080 on Private and Domain networks.
    - Both changes need one admin approval (a UAC popup).
 5. **Start the server** and open `http://localhost:8080` in the default browser.
 
 If Windows shows its own "Allow Node.js to communicate on networks" popup, tick **Private networks** and click **Allow**.
 
-**Tip:** to make a desktop shortcut, right-click `Start Shuffle Club.bat`, choose **Send to → Desktop (create shortcut)**.
+**Tip:** to make a desktop shortcut, right-click `Start NanniEuchre.bat`, choose **Send to → Desktop (create shortcut)**.
 
 ## 3. Running a tournament
 
@@ -91,9 +91,9 @@ Run these from a PowerShell window in the project folder:
 
 | Task | Command |
 | --- | --- |
-| Use a different port (e.g. 8090) | `& '.\Start Shuffle Club.bat' -Port 8090` |
-| Skip the firewall/network checks | `& '.\Start Shuffle Club.bat' -SkipFirewall` |
-| Store data somewhere else | `$env:SHUFFLE_DATA_DIR = 'D:\ShuffleData'; & '.\Start Shuffle Club.bat'` |
+| Use a different port (e.g. 8090) | `& '.\Start NanniEuchre.bat' -Port 8090` |
+| Skip the firewall/network checks | `& '.\Start NanniEuchre.bat' -SkipFirewall` |
+| Store data somewhere else | `$env:SHUFFLE_DATA_DIR = 'D:\ShuffleData'; & '.\Start NanniEuchre.bat'` |
 | Start manually without the launcher | `npm ci`, then `npm run build`, then `npm start` |
 
 If you change the port, accept the launcher's offer to update the firewall rule.
@@ -113,7 +113,7 @@ If you change the port, accept the launcher's offer to update the firewall rule.
 2. Check that the network is **Private**: Settings → Network & internet → Wi-Fi → (your network) → Network profile type → **Private**.
 3. Firewall: re-run the launcher and accept the firewall prompt.
    - Or add the rule by hand in an **admin** PowerShell:
-     `New-NetFirewallRule -DisplayName 'Shuffle Club' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private,Domain`
+     `New-NetFirewallRule -DisplayName 'NanniEuchre' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private,Domain`
    - If you ever clicked **Cancel/Block** on the Node.js popup, Windows created *block* rules that override allow rules.
      Open "Windows Defender Firewall with Advanced Security" → Inbound Rules, find **Node.js JavaScript Runtime** entries with a red block icon, and delete or allow them.
 4. **Guest Wi-Fi or "client isolation":** many venue and guest networks stop devices from seeing each other, so it can't work there no matter what.
@@ -128,7 +128,7 @@ The launcher window lists every address the PC has; the best guess is listed fir
 VPNs (e.g. Tailscale, corporate VPN), Hyper-V and WSL adapters can add extra addresses. Try the one that matches your Wi-Fi (usually `192.168.x.x` or `10.x.x.x`), or disconnect the VPN.
 
 **"Port 8080 is busy"**
-Either Shuffle Club is already running (the launcher detects this and just opens the browser), or another program uses the port. Start on another port: `& '.\Start Shuffle Club.bat' -Port 8090`.
+Either NanniEuchre is already running (the launcher detects this and just opens the browser), or another program uses the port. Start on another port: `& '.\Start NanniEuchre.bat' -Port 8090`.
 
 **"Node.js is not installed" right after installing it**
 Close the window and run the launcher again so it sees the updated PATH.
@@ -141,7 +141,7 @@ Warnings such as `npm warn install-scripts ... esbuild` are harmless.
 Allow camera access when the browser asks, or pick a preset avatar. Phones use the phone's own camera through the photo picker.
 
 **PowerShell says scripts are disabled**
-Always start through `Start Shuffle Club.bat`; it bypasses the execution policy for this script only.
+Always start through `Start NanniEuchre.bat`; it bypasses the execution policy for this script only.
 
 ---
 
@@ -161,4 +161,4 @@ Project layout:
 - `src/actions.ts`: every allowed change to the tournament, and who may make it.
 - `src/*.tsx`: screens (Setup, Reveal, Play, Finale, Scoreboard).
 - `src/sound.ts`: synthesized sound effects.
-- `scripts/start.ps1`: the launcher used by `Start Shuffle Club.bat`.
+- `scripts/start.ps1`: the launcher used by `Start NanniEuchre.bat`.
