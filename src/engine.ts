@@ -54,7 +54,16 @@ export const MAX_PLAYERS = 27;
 export const MAX_TABLES = 6;
 export const MAX_ROUNDS = 30;
 export const PRESET_COUNT = 12;
-export const defaultTableNames = () => Array.from({ length: MAX_TABLES }, (_, i) => `Table ${i + 1}`);
+export const MAX_TABLE_NAME_LENGTH = 60;
+export const defaultTableNames = (): string[] => [
+  "Don't sleep on a loaner",
+  "Let's get physical, physical",
+  "Pitchin' in the italian kitchen",
+  "Don't be afraid to take whisks",
+  "Sing us a song, you're the piano man",
+  "Little stockings, big dreams"
+];
+export const tableFloor = (index: number): 'Downstairs' | 'Upstairs' => index < 3 ? 'Downstairs' : 'Upstairs';
 
 export function newTournament(): Tournament {
   return {
@@ -909,7 +918,11 @@ export function parseTournament(value: unknown): Tournament {
   // Accept old backups without table names; do not discard saved tournament progress.
   if (value.tableNames !== undefined && (!Array.isArray(value.tableNames) ||
       value.tableNames.length !== MAX_TABLES ||
-      value.tableNames.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.length > 24) ||
+      value.tableNames.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.length > MAX_TABLE_NAME_LENGTH) ||
       new Set(value.tableNames.slice(0, tableCount(value.players.length)).map(n => n.toLowerCase())).size !== tableCount(value.players.length))) return fail();
-  return { ...value, tableNames: value.tableNames ?? defaultTableNames() } as unknown as Tournament;
+  const legacyNames = Array.from({ length: MAX_TABLES }, (_, i) => `Table ${i + 1}`);
+  const untouchedLegacy = Array.isArray(value.tableNames) &&
+    value.tableNames.every((name, index) => name === legacyNames[index]) &&
+    (value.phase === 'setup' || value.phase === 'tableSetup');
+  return { ...value, tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames } as unknown as Tournament;
 }
