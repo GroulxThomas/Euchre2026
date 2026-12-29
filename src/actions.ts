@@ -1,6 +1,6 @@
 import {
   MAX_PLAYERS, MAX_ROUNDS, PHOTO_URL, PRESET_COUNT, cleanName, newTournament, parseTournament, recordScore,
-  roundComplete, startRound, type Avatar, type Tournament,
+  roundComplete, startRound, tableCount, type Avatar, type Tournament,
 } from './engine.ts';
 
 export type Action =
@@ -9,6 +9,9 @@ export type Action =
   | { type: 'updatePlayer'; id: string; name: string; avatar: Avatar }
   | { type: 'removePlayer'; id: string }
   | { type: 'settings'; name?: string; totalRounds?: number }
+  | { type: 'beginTableSetup' }
+  | { type: 'cancelTableSetup' }
+  | { type: 'configureTables'; tableNames: string[] }
   | { type: 'startRound' }
   | { type: 'reshuffle' }
   | { type: 'revealStep'; step: number }
@@ -79,8 +82,29 @@ export function applyAction(state: Tournament, action: Action, isHost: boolean):
         }
         return { state: next };
       }
+      case 'beginTableSetup':
+        if (state.phase !== 'setup' || state.players.length < 4) throw new ActionError('Add at least 4 players first.');
+        return { state: { ...state, phase: 'tableSetup' } };
+      case 'cancelTableSetup':
+        if (state.phase !== 'tableSetup') throw new ActionError('Cannot go back right now.');
+        return { state: { ...state, phase: 'setup' } };
+      case 'configureTables': {
+        if (state.phase !== 'tableSetup') throw new ActionError('Cannot configure tables right now.');
+        const count = tableCount(state.players.length);
+        if (!Array.isArray(action.tableNames) || action.tableNames.length !== count) throw new ActionError('Invalid number of table names.');
+        const names = action.tableNames.map(n => {
+          if (typeof n !== 'string') throw new ActionError('Every table needs a name.');
+          const clean = n.trim().replace(/\\s+/g, ' ');
+          if (!clean || clean.length > 24) throw new ActionError('Names must be 1–24 characters.');
+          return clean;
+        });
+        if (new Set(names.map(n => n.toLowerCase())).size !== names.length) throw new ActionError('Table names must be unique.');
+        const tableNames = [...state.tableNames];
+        names.forEach((name, i) => { tableNames[i] = name; });
+        return { state: startRound({ ...state, tableNames }) };
+      }
       case 'startRound':
-        if (state.phase !== 'setup' && state.phase !== 'playing') throw new ActionError('Cannot deal right now.');
+        if (state.phase !== 'playing') throw new ActionError('Cannot deal right now.');
         return { state: startRound(state) };
       case 'reshuffle': {
         const current = state.rounds.at(-1);
