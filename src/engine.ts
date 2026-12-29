@@ -552,6 +552,7 @@ export function recordScore(
 }
 
 export interface Award {
+  id: 'skunk' | 'close' | 'average' | 'flipFlopper' | 'champion';
   title: string;
   subtitle: string;
   value: string;
@@ -590,11 +591,12 @@ export function awards(state: Tournament): Award[] {
     );
 
     result.push({
+      id: 'skunk',
       title: 'The Skunk Whisperer',
       subtitle:
-        'Most games lost with a big fat zero. Still the life of the party.',
+        'Lost the most games without scoring a single point. A spectacularly unlucky honour!'
       icon: 'ghost',
-      value: `${maxSkunks} skunk${maxSkunks === 1 ? '' : 's'}`,
+      value: `${maxSkunks} zero-point loss${maxSkunks === 1 ? '' : 'es'}`,
       players: winners.map(row => row.player),
     });
   }
@@ -613,11 +615,12 @@ export function awards(state: Tournament): Award[] {
     );
 
     result.push({
+      id: 'close',
       title: 'So Close, So Often',
       subtitle:
-        'Most games lost sitting on 9. Heartbreak, personified.',
+        'Lost the most games after reaching 9 points. Just one point from victory!'
       icon: 'heart',
-      value: `${maxCloseCalls} close call${maxCloseCalls === 1 ? '' : 's'}`,
+      value: `${maxCloseCalls} loss${maxCloseCalls === 1 ? '' : 'es'} at 9 points`,
       players: winners.map(row => row.player),
     });
   }
@@ -656,87 +659,72 @@ export function awards(state: Tournament): Award[] {
   );
 
   result.push({
+    id: 'average',
     title: 'Average Joe',
     subtitle:
-      'Right in the middle of the pack. Not too hot, not too cold. Just perfectly average.',
+      'Scored the total number of points closest to the middle of the group. Right down the middle!'
     icon: 'users',
-    value: `${median} median points`,
+    value: `Middle score: ${median} points`,
     players: averageJoeWinners.map(row => row.player),
   });
 
   // --------------------------------------------------
-  // 4. Flip-Flopper
+  // 4. Flip-Flopper: the most changes between winning
+  //    and losing in consecutive games actually played.
+  //    Sit-out rounds do not count as games.
   // --------------------------------------------------
-  // Measures the variance of each player's individual
-  // game scores across completed games.
-  //
-  // Higher variance means more inconsistent scoring.
-  //
-  // Population variance is used:
-  // variance = sum((score - mean)^2) / number of games
-  //
-  // Players must have played at least one game.
-  // Players tied for the highest variance all win.
 
-  const playerScores = new Map<string, number[]>();
-
-  for (const player of state.players) {
-    playerScores.set(player.id, []);
-  }
-
+  const results = new Map(state.players.map(player => [player.id, [] as boolean[]]));
   for (const round of state.rounds) {
     for (const table of round.tables) {
       if (!table.scores) continue;
-
       table.teams.forEach((team, side) => {
-        const points = table.scores![side];
-
-        for (const id of team) {
-          playerScores.get(id)?.push(points);
-        }
+        const won = table.scores![side] > table.scores![1 - side];
+        for (const id of team) results.get(id)?.push(won);
       });
     }
   }
 
-  const variances = rows
-    .filter(row => row.played > 0)
+  const flipCounts = rows
     .map(row => {
-      const scores = playerScores.get(row.player.id) ?? [];
+      const games = results.get(row.player.id) ?? [];
+      let switches = 0;
+      for (let i = 1; i < games.length; i++) {
+        if (games[i] !== games[i - 1]) switches++;
+      }
+      return { row, games: games.length, switches };
+    })
+    .filter(item => item.games >= 3);
 
-      const mean =
-        scores.reduce((sum, score) => sum + score, 0) /
-        scores.length;
-
-      const variance =
-        scores.reduce(
-          (sum, score) => sum + (score - mean) ** 2,
-          0
-        ) / scores.length;
-
-      return {
-        row,
-        variance,
-      };
-    });
-
-  if (variances.length > 0) {
-    const maxVariance = Math.max(
-      ...variances.map(item => item.variance)
-    );
-
-    const flipFlopperWinners = variances.filter(
-      item => Math.abs(item.variance - maxVariance) < 1e-10
-    );
-
+  const maxSwitches = Math.max(0, ...flipCounts.map(item => item.switches));
+  if (maxSwitches > 0) {
+    const winners = flipCounts.filter(item => item.switches === maxSwitches);
     result.push({
+      id: 'flipFlopper',
       title: 'Flip-Flopper',
-      subtitle:
-        'Wildly unpredictable. One game a superstar, the next a mystery. Nobody knows which version will show up.',
+      subtitle: 'Switched between winning and losing more often than anyone else. What a roller coaster!',
       icon: 'zap',
-      value: `${maxVariance.toFixed(2)} point variance`,
-      players: flipFlopperWinners.map(
-        item => item.row.player
-      ),
+      value: `${maxSwitches} win/loss switch${maxSwitches === 1 ? '' : 'es'}`,
+      players: winners.map(item => item.row.player),
+    });
+  }
+
+  // --------------------------------------------------
+  // 5. Tournament Champion: use the same ranking and
+  //    tiebreakers as the live scoreboard and podium.
+  // --------------------------------------------------
+
+  const champions = rows.filter(row => row.rank === 1);
+  if (champions.length && state.rounds.length > 0) {
+    const winner = champions[0];
+    const diff = winner.points - winner.against;
+    result.push({
+      id: 'champion',
+      title: champions.length > 1 ? 'Tournament Champions' : 'Tournament Champion',
+      subtitle: 'The best record overall! Ranked by wins, then point difference, then total points scored.',
+      icon: 'trophy',
+      value: `${winner.wins} win${winner.wins === 1 ? '' : 's'} · ${diff >= 0 ? '+' : ''}${diff} point difference`,
+      players: champions.map(row => row.player),
     });
   }
 
