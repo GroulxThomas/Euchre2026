@@ -26,7 +26,8 @@ export interface Tournament {
   players: Player[];
   totalRounds: number;
   rounds: Round[];
-  phase: 'setup' | 'reveal' | 'playing' | 'finale';
+  tableNames: string[];
+  phase: 'setup' | 'tableSetup' | 'reveal' | 'playing' | 'finale';
   revealStep: number;
   finaleStep: number;
   updatedAt: string;
@@ -53,6 +54,7 @@ export const MAX_PLAYERS = 27;
 export const MAX_TABLES = 6;
 export const MAX_ROUNDS = 30;
 export const PRESET_COUNT = 12;
+export const defaultTableNames = () => Array.from({ length: MAX_TABLES }, (_, i) => `Table ${i + 1}`);
 
 export function newTournament(): Tournament {
   return {
@@ -61,6 +63,7 @@ export function newTournament(): Tournament {
     players: [],
     totalRounds: 6,
     rounds: [],
+    tableNames: defaultTableNames(),
     phase: 'setup',
     revealStep: 0,
     finaleStep: 0,
@@ -251,6 +254,47 @@ export function assignTables(
   }));
 }
 
+// Assign optimized groups to physical table locations with the fewest past visits.
+export function rotatePhysicalTables(tables: Table[], rounds: Round[], random = Math.random): Table[] {
+  if (tables.length < 2 || rounds.length === 0) return tables;
+  const visits = new Map<string, number[]>();
+  const last = new Map<string, number>();
+  for (const round of rounds) round.tables.forEach((table, slot) => {
+    for (const id of table.teams.flat()) {
+      const counts = visits.get(id) ?? Array(tables.length).fill(0);
+      counts[slot]++;
+      visits.set(id, counts);
+    }
+  });
+  rounds.at(-1)!.tables.forEach((table, slot) => table.teams.flat().forEach(id => last.set(id, slot)));
+  let best = [...tables];
+  let bestScore = Infinity;
+  const occupied = new Set<number>();
+  function search(order: Table[], score: number) {
+    if (order.length === tables.length) {
+      if (score < bestScore || (score === bestScore && random() < 0.5)) {
+        bestScore = score;
+        best = [...order];
+      }
+      return;
+    }
+    const slot = order.length;
+    for (let i = 0; i < tables.length; i++) {
+      if (occupied.has(i)) continue;
+      const penalty = tables[i].teams.flat().reduce((sum, id) => {
+        const count = visits.get(id)?.[slot] ?? 0;
+        return sum + (count ? 100 + 10 * count * count : 0) + (last.get(id) === slot ? 20 : 0);
+      }, 0);
+      if (score + penalty > bestScore) continue;
+      occupied.add(i);
+      search([...order, tables[i]], score + penalty);
+      occupied.delete(i);
+    }
+  }
+  search([], 0);
+  return best;
+}
+
 export function standings(state: Tournament): Standing[] {
   const rows = new Map(
     state.players.map(player => [
@@ -380,7 +424,7 @@ export function startRound(state: Tournament): Tournament {
       ...state.rounds,
       {
         number: state.rounds.length + 1,
-        tables: assignTables(seated, state.rounds),
+        tables: rotatePhysicalTables(assignTables(seated, state.rounds), state.rounds),
         sittingOut,
       },
     ],
@@ -689,7 +733,7 @@ export function parseTournament(value: unknown): Tournament {
     !Number.isInteger(value.totalRounds) ||
     Number(value.totalRounds) < 1 ||
     Number(value.totalRounds) > MAX_ROUNDS ||
-    !['setup', 'reveal', 'playing', 'finale'].includes(
+    !['setup', 'tableSetup', 'reveal', 'playing', 'finale'].includes(
       String(value.phase)
     ) ||
     !Number.isInteger(value.revealStep) ||
@@ -746,8 +790,8 @@ export function parseTournament(value: unknown): Tournament {
 
   if (
     value.rounds.length > Number(value.totalRounds) ||
-    (value.phase === 'setup' && value.rounds.length !== 0) ||
-    (value.phase !== 'setup' && !value.rounds.length)
+    (['setup', 'tableSetup'].includes(String(value.phase)) && value.rounds.length !== 0) ||
+    (!['setup', 'tableSetup'].includes(String(value.phase)) && !value.rounds.length)
   ) {
     return fail();
   }
@@ -862,5 +906,10 @@ export function parseTournament(value: unknown): Tournament {
     return fail();
   }
 
-  return value as unknown as Tournament;
+  // Accept old backups without table names; do not discard saved tournament progress.
+  if (value.tableNames !== undefined && (!Array.isArray(value.tableNames) ||
+      value.tableNames.length !== MAX_TABLES ||
+      value.tableNames.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.length > 24) ||
+      new Set(value.tableNames.slice(0, tableCount(value.players.length)).map(n => n.toLowerCase())).size !== tableCount(value.players.length))) return fail();
+  return { ...value, tableNames: value.tableNames ?? defaultTableNames() } as unknown as Tournament;
 }
