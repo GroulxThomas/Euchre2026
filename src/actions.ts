@@ -1,14 +1,17 @@
 import {
-  MAX_PLAYERS, MAX_ROUNDS, PHOTO_URL, PRESET_COUNT, cleanName, newTournament, parseTournament, recordScore,
-  roundComplete, startRound, type Avatar, type Tournament,
+  MAX_PLAYERS, MAX_ROUNDS, MAX_TABLE_NAME_LENGTH, PHOTO_URL, PRESET_COUNT, cleanName, newTournament, parseTournament, recordScore,
+  roundComplete, startRound, tableCount, seatingConstraintError, type Avatar, type Tournament,
 } from './engine.ts';
 
 export type Action =
-  | { type: 'join'; name: string; avatar: Avatar }
-  | { type: 'addPlayer'; name: string; avatar: Avatar }
-  | { type: 'updatePlayer'; id: string; name: string; avatar: Avatar }
+  | { type: 'join'; name: string; avatar: Avatar; upstairsOnly?: boolean }
+  | { type: 'addPlayer'; name: string; avatar: Avatar; upstairsOnly?: boolean }
+  | { type: 'updatePlayer'; id: string; name: string; avatar: Avatar; upstairsOnly?: boolean }
   | { type: 'removePlayer'; id: string }
   | { type: 'settings'; name?: string; totalRounds?: number }
+  | { type: 'beginTableSetup' }
+  | { type: 'cancelTableSetup' }
+  | { type: 'configureTables'; tableNames: string[] }
   | { type: 'startRound' }
   | { type: 'reshuffle' }
   | { type: 'revealStep'; step: number }
@@ -34,13 +37,14 @@ function checkAvatar(avatar: unknown): Avatar {
   throw new ActionError('That picture could not be used. Try another.');
 }
 
-function addPlayer(state: Tournament, name: unknown, avatar: unknown): [Tournament, string] {
+function addPlayer(state: Tournament, name: unknown, avatar: unknown, upstairsOnly: unknown): [Tournament, string] {
   if (state.phase !== 'setup') throw new ActionError('The tournament has already started. Ask the host to add you next time!');
   if (state.players.length >= MAX_PLAYERS) throw new ActionError(`The tournament is full (${MAX_PLAYERS} players).`);
   const clean = cleanName(name);
   if (state.players.some(p => p.name.toLowerCase() === clean.toLowerCase())) throw new ActionError(`"${clean}" is already playing. Try a nickname!`);
+  if (upstairsOnly !== undefined && typeof upstairsOnly !== 'boolean') throw new ActionError('Invalid seating preference.');
   const id = crypto.randomUUID();
-  return [{ ...state, players: [...state.players, { id, name: clean, avatar: checkAvatar(avatar) }] }, id];
+  return [{ ...state, players: [...state.players, { id, name: clean, avatar: checkAvatar(avatar), upstairsOnly: upstairsOnly === true }] }, id];
 }
 
 export function applyAction(state: Tournament, action: Action, isHost: boolean): { state: Tournament; playerId?: string } {
@@ -50,7 +54,7 @@ export function applyAction(state: Tournament, action: Action, isHost: boolean):
     switch (action.type) {
       case 'join':
       case 'addPlayer': {
-        const [next, playerId] = addPlayer(state, action.name, action.avatar);
+        const [next, playerId] = addPlayer(state, action.name, action.avatar, action.upstairsOnly);
         return { state: next, playerId };
       }
       case 'updatePlayer': {
@@ -58,7 +62,13 @@ export function applyAction(state: Tournament, action: Action, isHost: boolean):
         if (!state.players.some(p => p.id === action.id)) throw new ActionError('Player not found.');
         if (state.players.some(p => p.id !== action.id && p.name.toLowerCase() === clean.toLowerCase())) throw new ActionError(`"${clean}" is already taken.`);
         const avatar = checkAvatar(action.avatar);
-        return { state: { ...state, players: state.players.map(p => p.id === action.id ? { ...p, name: clean, avatar } : p) } };
+        const player = state.players.find(p => p.id === action.id)!;
+        if (action.upstairsOnly !== undefined && typeof action.upstairsOnly !== 'boolean') throw new ActionError('Invalid seating preference.');
+        const upstairsOnly = action.upstairsOnly ?? player.upstairsOnly ?? false;
+        if (state.phase !== 'setup' && upstairsOnly !== (player.upstairsOnly ?? false)) {
+          throw new ActionError('Seating preferences can only be changed before the tournament starts.');
+        }
+        return { state: { ...state, players: state.players.map(p => p.id === action.id ? { ...p, name: clean, avatar, upstairsOnly } : p) } };
       }
       case 'removePlayer':
         if (state.phase !== 'setup') throw new ActionError('Players cannot be removed once the tournament starts.');
@@ -79,8 +89,31 @@ export function applyAction(state: Tournament, action: Action, isHost: boolean):
         }
         return { state: next };
       }
+      case 'beginTableSetup':
+        if (state.phase !== 'setup' || state.players.length < 4) throw new ActionError('Add at least 4 players first.');
+        return { state: { ...state, phase: 'tableSetup' } };
+      case 'cancelTableSetup':
+        if (state.phase !== 'tableSetup') throw new ActionError('Cannot go back right now.');
+        return { state: { ...state, phase: 'setup' } };
+      case 'configureTables': {
+        if (state.phase !== 'tableSetup') throw new ActionError('Cannot configure tables right now.');
+        const count = tableCount(state.players.length);
+        if (!Array.isArray(action.tableNames) || action.tableNames.length !== count) throw new ActionError('Invalid number of table names.');
+        const names = action.tableNames.map(n => {
+          if (typeof n !== 'string') throw new ActionError('Every table needs a name.');
+          const clean = n.trim().replace(/\s+/g, ' ');
+          if (!clean || clean.length > MAX_TABLE_NAME_LENGTH) throw new ActionError('Names must be 1–60 characters.');
+          return clean;
+        });
+        if (new Set(names.map(n => n.toLowerCase())).size !== names.length) throw new ActionError('Table names must be unique.');
+        const error = seatingConstraintError(state.players);
+        if (error) throw new ActionError(error);
+        const tableNames = [...state.tableNames];
+        names.forEach((name, i) => { tableNames[i] = name; });
+        return { state: startRound({ ...state, tableNames }) };
+      }
       case 'startRound':
-        if (state.phase !== 'setup' && state.phase !== 'playing') throw new ActionError('Cannot deal right now.');
+        if (state.phase !== 'playing') throw new ActionError('Cannot deal right now.');
         return { state: startRound(state) };
       case 'reshuffle': {
         const current = state.rounds.at(-1);

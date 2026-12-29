@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Crown, Minus, Pencil, Plus, Shuffle, Trophy } from 'lucide-react';
-import { roundComplete, validScores, MAX_ROUNDS, type Player, type Table, type Tournament } from './engine';
+import { roundComplete, validScores, MAX_ROUNDS, tableFloor, type Player, type Table, type Tournament } from './engine';
 import { AvatarView } from './avatars';
 import { act } from './api';
 import { sfx } from './sound';
@@ -61,8 +61,8 @@ function TeamRow({ team, byId, me, outcome, children }: {
   );
 }
 
-export function TableCard({ table, number, byId, canEdit, playerId, me, notify, big = false }: {
-  table: Table; number: number; byId: Map<string, Player>; canEdit: boolean; playerId?: string; me?: string | null; notify: Notify; big?: boolean;
+export function TableCard({ table, number, name, byId, canEdit, playerId, me, notify, big = false }: {
+  table: Table; number: number; name?: string; byId: Map<string, Player>; canEdit: boolean; playerId?: string; me?: string | null; notify: Notify; big?: boolean;
 }) {
   const [editing, setEditing] = useState(!table.scores);
   const [a, setA] = useState(table.scores ? String(table.scores[0]) : '');
@@ -102,7 +102,7 @@ export function TableCard({ table, number, byId, canEdit, playerId, me, notify, 
   return (
     <div ref={card} className={`table-card ${table.scores && !editing ? 'scored' : ''} ${big ? 'big' : ''}`}>
       <div className="table-card-head">
-        <span className="table-num">Table {number}</span>
+        <span className="table-num"><span className="table-location">{tableFloor(number - 1)} · Table {number}</span><span className="table-name-text">{name ?? `Table ${number}`}</span></span>
         {tag && <span className="result-tag pop-in">{tag}</span>}
         {table.scores && !editing && canEdit && (
           <button className="icon-btn" aria-label={`Edit table ${number} score`} onClick={() => { sfx.click(); setEditing(true); }}><Pencil size={16} /></button>
@@ -163,7 +163,7 @@ export function Play({ state, joinUrls, notify }: { state: Tournament; joinUrls:
       <div className="progress"><div className="progress-bar" style={{ width: `${(done / round.tables.length) * 100}%` }} /><span>{done}/{round.tables.length} tables scored</span></div>
 
       <div className="table-grid">
-        {round.tables.map((t, i) => <TableCard key={t.id} table={t} number={i + 1} byId={byId} canEdit notify={notify} />)}
+        {round.tables.map((t, i) => <TableCard key={t.id} table={t} number={i + 1} name={state.tableNames[i]} byId={byId} canEdit notify={notify} />)}
       </div>
 
       {round.sittingOut.length > 0 && (

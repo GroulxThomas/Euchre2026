@@ -4,6 +4,7 @@ export interface Player {
   id: string;
   name: string;
   avatar: Avatar;
+  upstairsOnly?: boolean;
 }
 
 export type Team = [string, string];
@@ -26,7 +27,8 @@ export interface Tournament {
   players: Player[];
   totalRounds: number;
   rounds: Round[];
-  phase: 'setup' | 'reveal' | 'playing' | 'finale';
+  tableNames: string[];
+  phase: 'setup' | 'tableSetup' | 'reveal' | 'playing' | 'finale';
   revealStep: number;
   finaleStep: number;
   updatedAt: string;
@@ -53,14 +55,43 @@ export const MAX_PLAYERS = 27;
 export const MAX_TABLES = 6;
 export const MAX_ROUNDS = 30;
 export const PRESET_COUNT = 12;
+export const MAX_TABLE_NAME_LENGTH = 60;
+export const defaultTableNames = (): string[] => [
+  "Don't sleep on a loaner",
+  "Let's get physical, physical",
+  "Pitchin' in the italian kitchen",
+  "Don't be afraid to take whisks",
+  "Sing us a song, you're the piano man",
+  "Little stockings, big dreams"
+];
+export const tableFloor = (index: number): 'Downstairs' | 'Upstairs' => index < 3 ? 'Downstairs' : 'Upstairs';
+
+export function upstairsCapacity(playerCount: number): number {
+  return Math.max(0, tableCount(playerCount) - 3) * 4;
+}
+
+// A preferred seat must exist for each upstairs-only guest in each round,
+// allowing for the normal number of scheduled sit-outs.
+export function seatingConstraintError(players: Player[]): string | null {
+  const restricted = players.filter(p => p.upstairsOnly).length;
+  if (!restricted) return null;
+  const capacity = upstairsCapacity(players.length);
+  if (!capacity) return 'Upstairs-only players need at least 16 registered players (4 tables) before anyone can be seated upstairs.';
+  const byes = players.length - tableCount(players.length) * 4;
+  if (restricted > capacity + byes) {
+    return `${restricted} players need upstairs seating, but only ${capacity} upstairs seats and ${byes} sit-out spots are available per round. Add players to open another upstairs table or adjust preferences.`;
+  }
+  return null;
+}
 
 export function newTournament(): Tournament {
   return {
     version: 1,
-    name: 'Friday Night Euchre',
+    name: 'Annual Nanni Euchre Tournament',
     players: [],
     totalRounds: 6,
     rounds: [],
+    tableNames: defaultTableNames(),
     phase: 'setup',
     revealStep: 0,
     finaleStep: 0,
@@ -142,20 +173,27 @@ export function chooseSittingOut(
 
   const lastRound = new Set(rounds.at(-1)?.sittingOut ?? []);
 
-  return shuffle(players, random)
-    .sort(
-      (a, b) =>
-        byes.get(a.id)! - byes.get(b.id)! ||
-        Number(lastRound.has(a.id)) - Number(lastRound.has(b.id))
-    )
-    .slice(0, count)
-    .map(p => p.id);
+  // First reserve any necessary sit-outs for restricted players, preserving
+  // fairness within that group. Remaining sit-outs follow the normal order.
+  const ordered = shuffle(players, random).sort(
+    (a, b) => byes.get(a.id)! - byes.get(b.id)! ||
+      Number(lastRound.has(a.id)) - Number(lastRound.has(b.id))
+  );
+  const excess = Math.max(0, players.filter(p => p.upstairsOnly).length - upstairsCapacity(players.length));
+  const mandatory = ordered.filter(p => p.upstairsOnly).slice(0, excess);
+  const chosen = [...mandatory];
+  for (const player of ordered) {
+    if (chosen.length >= count) break;
+    if (!chosen.includes(player)) chosen.push(player);
+  }
+  return chosen.map(p => p.id);
 }
 
 export function assignTables(
   players: Player[],
   rounds: Round[],
-  random = Math.random
+  random = Math.random,
+  upstairsOnly = new Set<string>()
 ): Table[] {
   if (
     players.length < 4 ||
@@ -209,12 +247,29 @@ export function assignTables(
     a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 
   const indices = players.map((_, i) => i);
+  const downstairsSeats = Math.min(3, n / 4) * 4;
+  const restricted = indices.filter(i => upstairsOnly.has(players[i].id));
+  const flexible = indices.filter(i => !upstairsOnly.has(players[i].id));
+  if (restricted.length > n - downstairsSeats) {
+    throw new Error('Too many upstairs-only players are seated for the upstairs tables.');
+  }
+  // Start every optimization attempt from a valid physical-table arrangement.
+  // The optimizer may swap flexible players across floors, but never force a
+  // restricted player into a downstairs seat.
+  const validOrder = () => {
+    const flexibleOrder = shuffle(flexible, random);
+    const downstairs = flexibleOrder.slice(0, downstairsSeats);
+    const upstairs = shuffle([...flexibleOrder.slice(downstairsSeats), ...restricted], random);
+    return [...downstairs, ...upstairs];
+  };
+  const valid = (order: number[]) =>
+    order.slice(0, downstairsSeats).every(index => !upstairsOnly.has(players[index].id));
 
-  let best = shuffle(indices, random);
+  let best = validOrder();
   let bestScore = evaluate(best);
 
   for (let restart = 0; restart < 36; restart++) {
-    const order = shuffle(indices, random);
+    const order = validOrder();
     let score = evaluate(order);
 
     for (let step = 0; step < 180; step++) {
@@ -222,6 +277,10 @@ export function assignTables(
       const b = Math.floor(random() * n);
 
       [order[a], order[b]] = [order[b], order[a]];
+      if (!valid(order)) {
+        [order[a], order[b]] = [order[b], order[a]];
+        continue;
+      }
 
       const next = evaluate(order);
 
@@ -249,6 +308,50 @@ export function assignTables(
     ],
     scores: null,
   }));
+}
+
+// Assign optimized groups to physical table locations with the fewest past visits.
+export function rotatePhysicalTables(tables: Table[], rounds: Round[], random = Math.random, upstairsRestrictions = new Set<string>()): Table[] {
+  if (tables.length < 2 || rounds.length === 0) return tables;
+  const visits = new Map<string, number[]>();
+  const last = new Map<string, number>();
+  for (const round of rounds) round.tables.forEach((table, slot) => {
+    for (const id of table.teams.flat()) {
+      const counts = visits.get(id) ?? Array(tables.length).fill(0);
+      counts[slot]++;
+      visits.set(id, counts);
+    }
+  });
+  rounds.at(-1)!.tables.forEach((table, slot) => table.teams.flat().forEach(id => last.set(id, slot)));
+  let best = [...tables];
+  let bestScore = Infinity;
+  const occupied = new Set<number>();
+  const restrictedGroups = tables.map(t => t.teams.flat().some(id =>
+    upstairsRestrictions.has(id)
+  ));
+  function search(order: Table[], score: number) {
+    if (order.length === tables.length) {
+      if (score < bestScore || (score === bestScore && random() < 0.5)) {
+        bestScore = score;
+        best = [...order];
+      }
+      return;
+    }
+    const slot = order.length;
+    for (let i = 0; i < tables.length; i++) {
+      if (occupied.has(i) || (slot < 3 && restrictedGroups[i])) continue;
+      const penalty = tables[i].teams.flat().reduce((sum, id) => {
+        const count = visits.get(id)?.[slot] ?? 0;
+        return sum + (count ? 100 + 10 * count * count : 0) + (last.get(id) === slot ? 20 : 0);
+      }, 0);
+      if (score + penalty > bestScore) continue;
+      occupied.add(i);
+      search([...order, tables[i]], score + penalty);
+      occupied.delete(i);
+    }
+  }
+  search([], 0);
+  return best;
 }
 
 export function standings(state: Tournament): Standing[] {
@@ -368,11 +471,15 @@ export function startRound(state: Tournament): Tournament {
     throw new Error('Add at least 4 players.');
   }
 
+  const restrictionError = seatingConstraintError(state.players);
+  if (restrictionError) throw new Error(restrictionError);
   const sittingOut = chooseSittingOut(state.players, state.rounds);
 
   const seated = state.players.filter(
     p => !sittingOut.includes(p.id)
   );
+
+  const restricted = new Set(seated.filter(p => p.upstairsOnly).map(p => p.id));
 
   return {
     ...state,
@@ -380,7 +487,7 @@ export function startRound(state: Tournament): Tournament {
       ...state.rounds,
       {
         number: state.rounds.length + 1,
-        tables: assignTables(seated, state.rounds),
+        tables: rotatePhysicalTables(assignTables(seated, state.rounds, Math.random, restricted), state.rounds, Math.random, restricted),
         sittingOut,
       },
     ],
@@ -445,6 +552,7 @@ export function recordScore(
 }
 
 export interface Award {
+  id: 'skunk' | 'close' | 'average' | 'flipFlopper' | 'champion';
   title: string;
   subtitle: string;
   value: string;
@@ -483,11 +591,12 @@ export function awards(state: Tournament): Award[] {
     );
 
     result.push({
+      id: 'skunk',
       title: 'The Skunk Whisperer',
       subtitle:
-        'Most games lost with a big fat zero. Still the life of the party.',
+        'Lost the most games without scoring a single point. A spectacularly unlucky honour!',
       icon: 'ghost',
-      value: `${maxSkunks} skunk${maxSkunks === 1 ? '' : 's'}`,
+      value: `${maxSkunks} zero-point loss${maxSkunks === 1 ? '' : 'es'}`,
       players: winners.map(row => row.player),
     });
   }
@@ -506,11 +615,12 @@ export function awards(state: Tournament): Award[] {
     );
 
     result.push({
+      id: 'close',
       title: 'So Close, So Often',
       subtitle:
-        'Most games lost sitting on 9. Heartbreak, personified.',
+        'Lost the most games after reaching 9 points. Just one point from victory!',
       icon: 'heart',
-      value: `${maxCloseCalls} close call${maxCloseCalls === 1 ? '' : 's'}`,
+      value: `${maxCloseCalls} loss${maxCloseCalls === 1 ? '' : 'es'} at 9 points`,
       players: winners.map(row => row.player),
     });
   }
@@ -549,87 +659,72 @@ export function awards(state: Tournament): Award[] {
   );
 
   result.push({
+    id: 'average',
     title: 'Average Joe',
     subtitle:
-      'Right in the middle of the pack. Not too hot, not too cold. Just perfectly average.',
+      'Scored the total number of points closest to the middle of the group. Right down the middle!',
     icon: 'users',
-    value: `${median} median points`,
+    value: `Middle score: ${median} points`,
     players: averageJoeWinners.map(row => row.player),
   });
 
   // --------------------------------------------------
-  // 4. Flip-Flopper
+  // 4. Flip-Flopper: the most changes between winning
+  //    and losing in consecutive games actually played.
+  //    Sit-out rounds do not count as games.
   // --------------------------------------------------
-  // Measures the variance of each player's individual
-  // game scores across completed games.
-  //
-  // Higher variance means more inconsistent scoring.
-  //
-  // Population variance is used:
-  // variance = sum((score - mean)^2) / number of games
-  //
-  // Players must have played at least one game.
-  // Players tied for the highest variance all win.
 
-  const playerScores = new Map<string, number[]>();
-
-  for (const player of state.players) {
-    playerScores.set(player.id, []);
-  }
-
+  const results = new Map(state.players.map(player => [player.id, [] as boolean[]]));
   for (const round of state.rounds) {
     for (const table of round.tables) {
       if (!table.scores) continue;
-
       table.teams.forEach((team, side) => {
-        const points = table.scores![side];
-
-        for (const id of team) {
-          playerScores.get(id)?.push(points);
-        }
+        const won = table.scores![side] > table.scores![1 - side];
+        for (const id of team) results.get(id)?.push(won);
       });
     }
   }
 
-  const variances = rows
-    .filter(row => row.played > 0)
+  const flipCounts = rows
     .map(row => {
-      const scores = playerScores.get(row.player.id) ?? [];
+      const games = results.get(row.player.id) ?? [];
+      let switches = 0;
+      for (let i = 1; i < games.length; i++) {
+        if (games[i] !== games[i - 1]) switches++;
+      }
+      return { row, games: games.length, switches };
+    })
+    .filter(item => item.games >= 3);
 
-      const mean =
-        scores.reduce((sum, score) => sum + score, 0) /
-        scores.length;
-
-      const variance =
-        scores.reduce(
-          (sum, score) => sum + (score - mean) ** 2,
-          0
-        ) / scores.length;
-
-      return {
-        row,
-        variance,
-      };
-    });
-
-  if (variances.length > 0) {
-    const maxVariance = Math.max(
-      ...variances.map(item => item.variance)
-    );
-
-    const flipFlopperWinners = variances.filter(
-      item => Math.abs(item.variance - maxVariance) < 1e-10
-    );
-
+  const maxSwitches = Math.max(0, ...flipCounts.map(item => item.switches));
+  if (maxSwitches > 0) {
+    const winners = flipCounts.filter(item => item.switches === maxSwitches);
     result.push({
+      id: 'flipFlopper',
       title: 'Flip-Flopper',
-      subtitle:
-        'Wildly unpredictable. One game a superstar, the next a mystery. Nobody knows which version will show up.',
+      subtitle: 'Switched between winning and losing more often than anyone else. What a roller coaster!',
       icon: 'zap',
-      value: `${maxVariance.toFixed(2)} point variance`,
-      players: flipFlopperWinners.map(
-        item => item.row.player
-      ),
+      value: `${maxSwitches} win/loss switch${maxSwitches === 1 ? '' : 'es'}`,
+      players: winners.map(item => item.row.player),
+    });
+  }
+
+  // --------------------------------------------------
+  // 5. Tournament Champion: use the same ranking and
+  //    tiebreakers as the live scoreboard and podium.
+  // --------------------------------------------------
+
+  const champions = rows.filter(row => row.rank === 1);
+  if (champions.length && state.rounds.length > 0) {
+    const winner = champions[0];
+    const diff = winner.points - winner.against;
+    result.push({
+      id: 'champion',
+      title: champions.length > 1 ? 'Tournament Champions' : 'Tournament Champion',
+      subtitle: 'The best record overall! Ranked by wins, then point difference, then total points scored.',
+      icon: 'trophy',
+      value: `${winner.wins} win${winner.wins === 1 ? '' : 's'} · ${diff >= 0 ? '+' : ''}${diff} point difference`,
+      players: champions.map(row => row.player),
     });
   }
 
@@ -677,7 +772,7 @@ export function cleanName(name: unknown): string {
 export function parseTournament(value: unknown): Tournament {
   const fail = (): never => {
     throw new Error(
-      'This is not a valid Shuffle Club backup. Your current tournament has not been changed.'
+      'This is not a valid NanniEuchre backup. Your current tournament has not been changed.'
     );
   };
 
@@ -689,7 +784,7 @@ export function parseTournament(value: unknown): Tournament {
     !Number.isInteger(value.totalRounds) ||
     Number(value.totalRounds) < 1 ||
     Number(value.totalRounds) > MAX_ROUNDS ||
-    !['setup', 'reveal', 'playing', 'finale'].includes(
+    !['setup', 'tableSetup', 'reveal', 'playing', 'finale'].includes(
       String(value.phase)
     ) ||
     !Number.isInteger(value.revealStep) ||
@@ -714,7 +809,8 @@ export function parseTournament(value: unknown): Tournament {
       typeof player.name !== 'string' ||
       !player.name.trim() ||
       player.name.length > 40 ||
-      !isObject(player.avatar)
+      !isObject(player.avatar) ||
+      (player.upstairsOnly !== undefined && typeof player.upstairsOnly !== 'boolean')
     ) {
       return fail();
     }
@@ -746,8 +842,8 @@ export function parseTournament(value: unknown): Tournament {
 
   if (
     value.rounds.length > Number(value.totalRounds) ||
-    (value.phase === 'setup' && value.rounds.length !== 0) ||
-    (value.phase !== 'setup' && !value.rounds.length)
+    (['setup', 'tableSetup'].includes(String(value.phase)) && value.rounds.length !== 0) ||
+    (!['setup', 'tableSetup'].includes(String(value.phase)) && !value.rounds.length)
   ) {
     return fail();
   }
@@ -862,5 +958,19 @@ export function parseTournament(value: unknown): Tournament {
     return fail();
   }
 
-  return value as unknown as Tournament;
+  // Accept old backups without table names; do not discard saved tournament progress.
+  if (value.tableNames !== undefined && (!Array.isArray(value.tableNames) ||
+      value.tableNames.length !== MAX_TABLES ||
+      value.tableNames.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.length > MAX_TABLE_NAME_LENGTH) ||
+      new Set(value.tableNames.slice(0, tableCount(value.players.length)).map(n => n.toLowerCase())).size !== tableCount(value.players.length))) return fail();
+  const legacyNames = Array.from({ length: MAX_TABLES }, (_, i) => `Table ${i + 1}`);
+  const untouchedLegacy = Array.isArray(value.tableNames) &&
+    value.tableNames.every((name, index) => name === legacyNames[index]) &&
+    (value.phase === 'setup' || value.phase === 'tableSetup');
+  return {
+    ...value,
+    // Update only the old default title. Keep any organizer-customized title.
+    name: value.name === 'Friday Night Euchre' ? 'Annual Nanni Euchre Tournament' : value.name,
+    tableNames: !value.tableNames || untouchedLegacy ? defaultTableNames() : value.tableNames,
+  } as unknown as Tournament;
 }

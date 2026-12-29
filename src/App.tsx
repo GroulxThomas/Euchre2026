@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Maximize, RotateCcw, Upload, Volume2, VolumeX, WifiOff } from 'lucide-react';
+import { Download, Eye, Maximize, RotateCcw, Upload, Volume2, VolumeX, WifiOff } from 'lucide-react';
 import { act, useMe, useServer } from './api';
 import { tableCount, type Tournament } from './engine';
 import { AvatarView } from './avatars';
@@ -10,6 +10,9 @@ import { PlayerForm } from './PlayerForm';
 import { Reveal } from './Reveal';
 import { Scoreboard } from './Scoreboard';
 import { Setup } from './Setup';
+import { TableSetup } from './TableSetup';
+import { ViewerApp } from './Viewer';
+import { chooseView } from './viewMode';
 import { isMuted, setMuted, sfx, unlockAudioOnGesture } from './sound';
 
 type Toast = { id: number; message: string; kind: 'error' | 'info' };
@@ -37,7 +40,7 @@ function SoundToggle() {
 }
 
 function Logo() {
-  return <div className="logo"><span className="logo-suits">♠<i>♥</i></span><span>Shuffle<b>Club</b></span></div>;
+  return <div className="logo"><span className="logo-suits">♠<i>♥</i></span><span>Nanni<b>Euchre</b></span></div>;
 }
 
 export default function App() {
@@ -61,12 +64,20 @@ export default function App() {
     );
   }
 
+  const mode = chooseView(
+    server.isHost,
+    location.pathname,
+    location.search,
+    window.innerWidth
+  );
   return (
     <>
       <div className="felt" aria-hidden="true" />
-      {server.isHost && !new URLSearchParams(location.search).has('phone')
+      {mode === 'host'
         ? <HostApp state={server.state} joinUrls={server.joinUrls} notify={notify} connected={server.connected} />
-        : <PhoneApp state={server.state} notify={notify} connected={server.connected} />}
+        : mode === 'viewer'
+          ? <ViewerApp state={server.state} connected={server.connected} />
+          : <PhoneApp state={server.state} notify={notify} connected={server.connected} />}
       <ConfettiCanvas />
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map(t => <div key={t.id} className={`toast ${t.kind}`}>{t.message}</div>)}
@@ -82,7 +93,7 @@ function ConnectionBanner({ connected }: { connected: boolean }) {
 
 function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; joinUrls: string[]; notify: Notify; connected: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const showBoard = state.phase !== 'setup';
+  const showBoard = state.phase !== 'setup' && state.phase !== 'tableSetup';
 
   const importBackup = async (file: File) => {
     try {
@@ -93,7 +104,7 @@ function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; jo
       notify('Backup restored!');
     } catch (e) {
       sfx.error();
-      notify(e instanceof SyntaxError ? 'That file is not a Shuffle Club backup.' : (e as Error).message, 'error');
+      notify(e instanceof SyntaxError ? 'That file is not a valid NanniEuchre backup.' : (e as Error).message, 'error');
     }
   };
 
@@ -104,6 +115,9 @@ function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; jo
         <div className="topbar-actions">
           <span className={`save-pill ${connected ? '' : 'bad'}`}>{connected ? '● Autosaved' : '● Offline'}</span>
           <SoundToggle />
+          {joinUrls[0] && <a className="viewer-host-link" href={`${joinUrls[0]}/viewer`} target="_blank" rel="noreferrer" title="Open read-only spectator display on another computer">
+            <Eye size={17} /> Viewer link
+          </a>}
           <button className="icon-btn" aria-label="Full screen" title="Full screen" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()}><Maximize /></button>
           <a className="icon-btn" href="/api/backup" download aria-label="Export backup" title="Export backup"><Download /></a>
           <button className="icon-btn" aria-label="Import backup" title="Import backup" onClick={() => fileInput.current?.click()}><Upload /></button>
@@ -118,7 +132,8 @@ function HostApp({ state, joinUrls, notify, connected }: { state: Tournament; jo
       <ConnectionBanner connected={connected} />
       <main className="main">
         {state.phase === 'setup' && <Setup state={state} joinUrls={joinUrls} notify={notify} />}
-        {state.phase !== 'setup' && <Play state={state} joinUrls={joinUrls} notify={notify} />}
+        {state.phase === 'tableSetup' && <TableSetup state={state} notify={notify} />}
+        {showBoard && <Play state={state} joinUrls={joinUrls} notify={notify} />}
       </main>
       {showBoard && <Scoreboard state={state} />}
       {state.phase === 'reveal' && <Reveal state={state} controls me={null} />}
@@ -148,15 +163,16 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
   );
 
   let body: React.ReactNode;
-  if (picking) body = who;
+  if (state.phase === 'tableSetup') body = <section className="panel center-text"><h1 className="phone-title">Almost ready!</h1><p className="muted">The host is naming the tournament tables.</p></section>;
+  else if (picking) body = who;
   else if (state.phase === 'setup' && !player) {
     body = (
       <>
         <section className="panel">
           <h1 className="phone-title">Join <em>{state.name}</em></h1>
-          <PlayerForm submitLabel="I'm in!" onError={m => notify(m, 'error')} onSubmit={async (name, avatar) => {
+          <PlayerForm submitLabel="I'm in!" onError={m => notify(m, 'error')} onSubmit={async (name, avatar, upstairsOnly) => {
             try {
-              const { playerId } = await act({ type: 'join', name, avatar });
+              const { playerId } = await act({ type: 'join', name, avatar, upstairsOnly });
               if (playerId) setMe(playerId);
               sfx.win(); confetti({ y: 0.3, count: 100 });
               return true;
@@ -185,7 +201,7 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
       <>
         <div className="phone-round">Round {round?.number} of {state.totalRounds}</div>
         {table
-          ? <TableCard table={table} number={tableIndex + 1} byId={byId} canEdit playerId={player.id} me={player.id} notify={notify} big />
+          ? <TableCard table={table} number={tableIndex + 1} name={state.tableNames[tableIndex]} byId={byId} canEdit playerId={player.id} me={player.id} notify={notify} big />
           : <section className="panel center-text"><div className="big-emoji">🍿</div><h2>You're sitting out this round</h2><p className="muted">Grab a snack. You'll be back next round.</p></section>}
         <Scoreboard state={state} me={player.id} compact />
       </>
@@ -197,7 +213,7 @@ function PhoneApp({ state, notify, connected }: { state: Tournament; notify: Not
       <header className="topbar">
         <Logo />
         <div className="topbar-actions">
-          {player && <button className="me-pill" onClick={() => setPicking(p => !p)} title="Switch player"><AvatarView avatar={player.avatar} size={28} />{player.name}</button>}
+          {player && state.phase !== 'tableSetup' && <button className="me-pill" onClick={() => setPicking(p => !p)} title="Switch player"><AvatarView avatar={player.avatar} size={28} />{player.name}</button>}
           <SoundToggle />
         </div>
       </header>

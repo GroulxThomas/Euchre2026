@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Minus, Pencil, Play, Plus, Trash2, Users, Wifi, X } from 'lucide-react';
-import { MAX_PLAYERS, MAX_ROUNDS, tableCount, type Player, type Tournament } from './engine';
+import { MAX_PLAYERS, MAX_ROUNDS, tableCount, seatingConstraintError, upstairsCapacity, type Player, type Tournament } from './engine';
 import { AvatarView } from './avatars';
 import { PlayerForm } from './PlayerForm';
 import { act } from './api';
@@ -35,6 +35,8 @@ export function Setup({ state, joinUrls, notify }: { state: Tournament; joinUrls
   const players = state.players;
   const tables = tableCount(players.length);
   const sitting = players.length - tables * 4;
+  const upstairsGuests = players.filter(p => p.upstairsOnly).length;
+  const capacityWarning = players.length >= 4 ? seatingConstraintError(players) : null;
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -70,16 +72,18 @@ export function Setup({ state, joinUrls, notify }: { state: Tournament; joinUrls
           <div className="stat"><span className="stat-label">Sitting out</span><span className="stat-value">{sitting}<small>/rnd</small></span></div>
         </div>
         {sitting > 0 && <p className="hint">With {players.length} players, {sitting} will sit out each round. Sit-outs rotate fairly. Add {4 - sitting} more for a full table!</p>}
-        <button className="btn primary huge glow" disabled={players.length < 4 || busy}
-          onClick={() => run(async () => { sfx.shuffle(); await act({ type: 'startRound' }); })}>
-          <Play /> {players.length < 4 ? `Need ${4 - players.length} more player${4 - players.length === 1 ? '' : 's'}` : 'Shuffle up & deal'}
+        {upstairsGuests > 0 && <p className="hint">{upstairsGuests} upstairs-only player{upstairsGuests === 1 ? '' : 's'} · {upstairsCapacity(players.length)} upstairs seats per round.</p>}
+        {capacityWarning && <p className="hint seating-warning" role="alert">{capacityWarning}</p>}
+        <button className="btn primary huge glow" disabled={players.length < 4 || busy || !!capacityWarning}
+          onClick={() => run(async () => { sfx.shuffle(); await act({ type: 'beginTableSetup' }); })}>
+          <Play /> {players.length < 4 ? `Need ${4 - players.length} more player${4 - players.length === 1 ? '' : 's'}` : 'Continue to tables'}
         </button>
       </section>
 
       <section className="panel">
         <h2><Plus size={20} /> Add a player</h2>
-        <PlayerForm submitLabel="Add to the table" busy={busy} onError={m => notify(m, 'error')} onSubmit={(playerName, avatar) => run(async () => {
-          await act({ type: 'addPlayer', name: playerName, avatar });
+        <PlayerForm submitLabel="Add to the table" busy={busy} onError={m => notify(m, 'error')} onSubmit={(playerName, avatar, upstairsOnly) => run(async () => {
+          await act({ type: 'addPlayer', name: playerName, avatar, upstairsOnly });
           sfx.pop();
           confetti({ x: 0.5, y: 0.4, count: 30, power: 8 });
         })} />
@@ -96,7 +100,7 @@ export function Setup({ state, joinUrls, notify }: { state: Tournament; joinUrls
             {players.map((p, i) => (
               <li key={p.id} className="roster-card deal-in" style={{ animationDelay: `${Math.min(i, 10) * 30}ms` }}>
                 <AvatarView avatar={p.avatar} size={72} name={p.name} />
-                <span className="roster-name">{p.name}</span>
+                <span className="roster-name">{p.name}{p.upstairsOnly && <small className="roster-seating">Upstairs only</small>}</span>
                 <div className="roster-actions">
                   <button className="icon-btn" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}><Pencil size={16} /></button>
                   <button className="icon-btn danger" aria-label={`Remove ${p.name}`} onClick={() => run(async () => { await act({ type: 'removePlayer', id: p.id }); sfx.remove(); })}><Trash2 size={16} /></button>
@@ -117,8 +121,8 @@ export function EditPlayer({ player, onClose, notify }: { player: Player; onClos
       <div className="modal" onClick={e => e.stopPropagation()} role="dialog" aria-label={`Edit ${player.name}`}>
         <button className="icon-btn close" onClick={onClose} aria-label="Close"><X /></button>
         <h2>Edit {player.name}</h2>
-        <PlayerForm submitLabel="Save" initial={player} onError={m => notify(m, 'error')} onSubmit={async (name, avatar) => {
-          try { await act({ type: 'updatePlayer', id: player.id, name, avatar }); sfx.pop(); onClose(); return true; }
+        <PlayerForm submitLabel="Save" initial={player} onError={m => notify(m, 'error')} onSubmit={async (name, avatar, upstairsOnly) => {
+          try { await act({ type: 'updatePlayer', id: player.id, name, avatar, upstairsOnly }); sfx.pop(); onClose(); return true; }
           catch (e) { sfx.error(); notify((e as Error).message, 'error'); return false; }
         }} />
       </div>

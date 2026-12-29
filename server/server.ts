@@ -177,7 +177,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   }
   if (req.method === 'GET' && url.pathname === '/api/backup') {
     if (!host) return send(res, 403, { error: 'Only the host screen can export backups.' });
-    return send(res, 200, await backupWithPhotos(), { 'Content-Disposition': `attachment; filename="shuffle-club-${new Date().toISOString().slice(0, 10)}.json"` });
+    return send(res, 200, await backupWithPhotos(), { 'Content-Disposition': `attachment; filename="nanni-euchre-${new Date().toISOString().slice(0, 10)}.json"` });
   }
   if (req.method === 'POST' && url.pathname === '/api/action') {
     try {
@@ -231,7 +231,7 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   const urls = joinUrls();
-  console.log('\n  SHUFFLE CLUB is live\n');
+  console.log('\n  NANNIEUCHRE is live\n');
   console.log(`  Main stage (this computer):  http://localhost:${PORT}`);
   for (const url of urls) console.log(`  Players join on Wi-Fi at:    ${url}`);
   if (!urls.length) console.log('  !  No network found. Connect this computer to Wi-Fi so phones can join.');
