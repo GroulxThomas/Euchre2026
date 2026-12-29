@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Check, Club, Shuffle, Users } from 'lucide-react';
 import { act } from './api';
-import { MAX_TABLE_NAME_LENGTH, tableCount, tableFloor, type Tournament } from './engine';
+import { MAX_TABLE_NAME_LENGTH, tableCount, tableFloor, seatingConstraintError, upstairsCapacity, type Tournament } from './engine';
 import { sfx } from './sound';
 
 type Notify = (message: string, kind?: 'error' | 'info') => void;
@@ -11,6 +11,8 @@ export function TableSetup({ state, notify }: { state: Tournament; notify: Notif
   const [names, setNames] = useState<string[]>(() => state.tableNames.slice(0, count));
   const [busy, setBusy] = useState(false);
   const sittingOut = state.players.length - count * 4;
+  const upstairsGuests = state.players.filter(p => p.upstairsOnly).length;
+  const seatingError = seatingConstraintError(state.players);
 
   const back = async () => {
     setBusy(true);
@@ -19,6 +21,7 @@ export function TableSetup({ state, notify }: { state: Tournament; notify: Notif
     finally { setBusy(false); }
   };
   const confirm = async () => {
+    if (seatingError) { notify(seatingError, 'error'); return; }
     const clean = names.map(n => n.trim().replace(/\s+/g, ' '));
     if (clean.some(n => !n || n.length > MAX_TABLE_NAME_LENGTH) ||
       new Set(clean.map(n => n.toLowerCase())).size !== clean.length) {
@@ -44,7 +47,9 @@ export function TableSetup({ state, notify }: { state: Tournament; notify: Notif
           <div className="stat"><span className="stat-label">Sitting out</span><span className="stat-value">{sittingOut}</span></div>
           <div className="stat"><span className="stat-label">Rounds</span><span className="stat-value">{state.totalRounds}</span></div>
         </div>
-        {sittingOut > 0 && <p className="hint">Sit-outs rotate fairly between players.</p>}
+        {sittingOut > 0 && <p className="hint">Sit-outs rotate fairly between players, subject to upstairs seating requirements.</p>}
+        {upstairsGuests > 0 && <p className="hint">{upstairsGuests} upstairs-only players · {upstairsCapacity(state.players.length)} upstairs seats per round.</p>}
+        {seatingError && <p className="hint seating-warning" role="alert">{seatingError}</p>}
       </section>
       <section className="panel">
         <h2><Users size={20} /> Your tables</h2>
@@ -73,7 +78,7 @@ export function TableSetup({ state, notify }: { state: Tournament; notify: Notif
       </section>
       <div className="table-setup-actions">
         <button className="btn ghost" disabled={busy} onClick={back}><ArrowLeft size={18} /> Back to players</button>
-        <button className="btn primary huge glow" disabled={busy} onClick={confirm}><Shuffle size={20} /> Confirm &amp; shuffle up <Check size={18} /></button>
+        <button className="btn primary huge glow" disabled={busy || !!seatingError} onClick={confirm}><Shuffle size={20} /> Confirm &amp; shuffle up <Check size={18} /></button>
       </div>
     </div>
   );
