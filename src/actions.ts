@@ -1,5 +1,5 @@
 import {
-  MAX_PLAYERS, MAX_ROUNDS, PHOTO_URL, PRESET_COUNT, cleanName, newTournament, parseTournament, recordScore,
+  MAX_PLAYERS, MAX_ROUNDS, MAX_TABLE_NAME_LENGTH, PHOTO_URL, PRESET_COUNT, cleanName, newTournament, parseTournament, recordScore,
   roundComplete, startRound, tableCount, type Avatar, type Tournament,
 } from './engine.ts';
 
@@ -95,7 +95,7 @@ export function applyAction(state: Tournament, action: Action, isHost: boolean):
         const names = action.tableNames.map(n => {
           if (typeof n !== 'string') throw new ActionError('Every table needs a name.');
           const clean = n.trim().replace(/\s+/g, ' ');
-          if (!clean || clean.length > 24) throw new ActionError('Names must be 1–24 characters.');
+          if (!clean || clean.length > MAX_TABLE_NAME_LENGTH) throw new ActionError('Names must be 1–60 characters.');
           return clean;
         });
         if (new Set(names.map(n => n.toLowerCase())).size !== names.length) throw new ActionError('Table names must be unique.');
