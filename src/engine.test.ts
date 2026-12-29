@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assignTables, awards, chooseSittingOut, newTournament, parseTournament, recordScore, relationships,
+  assignTables, awards, chooseSittingOut, newTournament, parseTournament, recordScore, relationships, rotatePhysicalTables,
   standings, startRound, tableCount, validScores, type Player, type Round, type Tournament,
 } from './engine';
 
@@ -108,5 +108,32 @@ describe('save and restore', () => {
     const bad = JSON.parse(JSON.stringify(state));
     bad.rounds[0].tables[0].scores = [10, 10];
     expect(() => parseTournament(bad)).toThrow();
+  });
+});
+
+describe('named physical tables', () => {
+  it('migrates an older backup with no table names', () => {
+    const old = JSON.parse(JSON.stringify(tournament(8)));
+    delete old.tableNames;
+    expect(parseTournament(old).tableNames).toEqual(newTournament().tableNames);
+  });
+  it('restores an unfinished table setup on restart', () => {
+    const state = { ...tournament(8), phase: 'tableSetup' as const };
+    expect(parseTournament(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+  it('rejects malformed table names', () => {
+    const state = tournament(8);
+    expect(() => parseTournament({ ...state, tableNames: ['same', 'same'] })).toThrow();
+  });
+  it('assigns existing groups to different physical tables when possible', () => {
+    const first: Round = { number: 1, sittingOut: [], tables: [
+      { id: 'a', teams: [['p0', 'p1'], ['p2', 'p3']], scores: [10, 3] },
+      { id: 'b', teams: [['p4', 'p5'], ['p6', 'p7']], scores: [10, 3] },
+    ] };
+    const next: Round['tables'] = [
+      { id: 'c', teams: [['p0', 'p1'], ['p2', 'p3']], scores: null },
+      { id: 'd', teams: [['p4', 'p5'], ['p6', 'p7']], scores: null },
+    ];
+    expect(rotatePhysicalTables(next, [first]).map(t => t.id)).toEqual(['d', 'c']);
   });
 });
