@@ -137,3 +137,21 @@ describe('named physical tables', () => {
     expect(rotatePhysicalTables(next, [first]).map(t => t.id)).toEqual(['d', 'c']);
   });
 });
+
+describe('six themed default table names and floor grouping', () => {
+  it('provides the requested names in downstairs/upstairs order', async () => {
+    const { tableFloor } = await import('./engine');
+    expect(newTournament().tableNames).toEqual(["Don't sleep on a loaner","Let's get physical, physical","Pitchin' in the italian kitchen","Don't be afraid to take whisks","Sing us a song, you're the piano man","Little stockings, big dreams"]);
+    expect(Array.from({ length: 6 }, (_, i) => tableFloor(i))).toEqual([
+      'Downstairs', 'Downstairs', 'Downstairs', 'Upstairs', 'Upstairs', 'Upstairs',
+    ]);
+  });
+  it('upgrades uncustomized table names on pre-existing setup saves', () => {
+    const legacy = { ...tournament(8), tableNames: Array.from({ length: 6 }, (_, i) => `Table ${i + 1}`) };
+    expect(parseTournament(legacy).tableNames).toEqual(newTournament().tableNames);
+  });
+  it('preserves custom names on existing saves', () => {
+    const state = { ...tournament(8), tableNames: ['Kitchen', 'Piano', 'Lounge', 'A', 'B', 'C'] };
+    expect(parseTournament(state).tableNames).toEqual(state.tableNames);
+  });
+});
