@@ -94,7 +94,7 @@ export function applyAction(state: Tournament, action: Action, isHost: boolean):
         if (!Array.isArray(action.tableNames) || action.tableNames.length !== count) throw new ActionError('Invalid number of table names.');
         const names = action.tableNames.map(n => {
           if (typeof n !== 'string') throw new ActionError('Every table needs a name.');
-          const clean = n.trim().replace(/\\s+/g, ' ');
+          const clean = n.trim().replace(/\s+/g, ' ');
           if (!clean || clean.length > 24) throw new ActionError('Names must be 1–24 characters.');
           return clean;
         });
