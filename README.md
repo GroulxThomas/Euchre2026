@@ -1,4 +1,4 @@
-# ♠ Shuffle Club ♥
+# ♠ NanniEuchre ♥
 
 A flashy, LAN-hosted euchre tournament app. It covers:
 
@@ -8,7 +8,7 @@ A flashy, LAN-hosted euchre tournament app. It covers:
 - live scoreboards on every phone
 - an award-show finale
 
-**To set it up on a PC, see [SETUP.md](SETUP.md).** Short version: install Node.js LTS, then double-click `Start Shuffle Club.bat`.
+**To set it up on a PC, see [SETUP.md](SETUP.md).** Short version: install Node.js LTS, then double-click `Start NanniEuchre.bat`.
 
 ---
 
